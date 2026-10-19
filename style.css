@@ -1,0 +1,17 @@
+body {
+  max-width: 700px;
+  margin: 80px auto;
+  padding: 0 24px;
+  font-family: Arial, sans-serif;
+  background: #f7f7f2;
+  color: #20251e;
+}
+
+button {
+  padding: 12px 20px;
+  background: #426b3c;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
