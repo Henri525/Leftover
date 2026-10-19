@@ -1,4 +1,5 @@
-# Leftover
+<img width="294" height="99" alt="image" src="https://github.com/user-attachments/assets/19cae639-aea4-46c5-96ef-a3b9a0490c8f" />
+
 A website where you type in what is actually in your fridge, flag what is about to go off, and get three recipes back. Built for students who cook for themselves and throw out food every week.
 
 How it works:
