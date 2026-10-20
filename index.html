@@ -58,4 +58,167 @@
         <p class="hero-note">A little inspiration. A little less waste.</p>
       </div>
 
-      <div class="hero-visual" aria-hi
+      <div class="hero-visual" aria-hidden="true">
+        <div class="visual-circle"></div>
+
+        <div class="fridge">
+          <div class="fridge-heading">
+            <span>THE GOOD STUFF</span>
+            <span class="fridge-indicator"></span>
+          </div>
+
+          <div class="fridge-shelf">
+            <span>🥦</span>
+            <span>🥕</span>
+            <span>🍅</span>
+          </div>
+
+          <div class="fridge-shelf">
+            <span>🧀</span>
+            <span>🥚</span>
+            <span>🥬</span>
+          </div>
+
+          <div class="fridge-drawer">
+            <span>🍋</span>
+            <span>🥒</span>
+          </div>
+        </div>
+
+        <div class="floating-note note-top">
+          <span class="note-icon">🍅</span>
+          <div>
+            Still good. Still delicious.
+            <small>Give it a second chance.</small>
+          </div>
+        </div>
+
+        <div class="floating-note note-bottom">
+          <span class="note-icon">✦</span>
+          <div>
+            A fridge full of possibilities.
+            <small>Start with what you have.</small>
+          </div>
+        </div>
+
+        <span class="visual-caption">GOOD FOOD. LESS WASTE.</span>
+      </div>
+    </section>
+
+    <section id="kitchen" class="kitchen-section container">
+      <div class="kitchen-card">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Your kitchen, reimagined</p>
+            <h2>What’s in your fridge?</h2>
+            <p class="section-description">
+              Add your ingredients. Start with the things you’d like to use up.
+            </p>
+          </div>
+
+          <span class="section-tag">01 / Fridge check</span>
+        </div>
+
+        <form id="ingredient-form" class="ingredient-form">
+          <label for="ingredient-input" class="sr-only">
+            Ingredient name
+          </label>
+
+          <input
+            id="ingredient-input"
+            name="ingredient"
+            type="text"
+            placeholder="e.g. tomatoes, spinach or eggs"
+            maxlength="50"
+            autocomplete="off"
+            required
+          >
+
+          <button type="submit" class="add-button">
+            Add <span aria-hidden="true">+</span>
+          </button>
+        </form>
+
+        <div class="ingredient-area">
+          <div class="ingredient-area-heading">
+            <span>Your ingredients</span>
+            <span id="ingredient-count">0 added</span>
+          </div>
+
+          <div id="ingredient-list" class="ingredient-list"></div>
+
+          <div id="empty-state" class="empty-state">
+            <span class="empty-state-icon" aria-hidden="true">＋</span>
+            <p>A good meal starts with one ingredient.</p>
+            <span>Add something above to get started.</span>
+          </div>
+        </div>
+
+        <div class="kitchen-footer">
+          <p class="priority-hint">
+            <span class="priority-dot" aria-hidden="true"></span>
+            Use it first? Click an ingredient to give it priority.
+          </p>
+
+          <button id="find-recipes" class="primary-button" type="button">
+            Find my recipes
+            <span aria-hidden="true">↗</span>
+          </button>
+        </div>
+
+        <p id="feedback" class="feedback" role="status"></p>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="how-section container">
+      <div class="how-heading">
+        <p class="eyebrow">From fridge to fork</p>
+        <h2>A little less thinking.<br>A little more cooking.</h2>
+      </div>
+
+      <div class="steps">
+        <article class="step">
+          <span class="step-number">01</span>
+          <h3>Take a look inside.</h3>
+          <p>
+            Check your fridge and cupboards.
+            Add the ingredients you already have.
+          </p>
+        </article>
+
+        <article class="step">
+          <span class="step-number">02</span>
+          <h3>Put your leftovers first.</h3>
+          <p>
+            Flag anything that needs using soon.
+            Give those ingredients a place at the table.
+          </p>
+        </article>
+
+        <article class="step">
+          <span class="step-number">03</span>
+          <h3>Find your next meal.</h3>
+          <p>
+            The next step: recipe ideas built around
+            your ingredients, not another shopping list.
+          </p>
+          <span class="coming-soon">Recipe matching coming soon</span>
+        </article>
+      </div>
+    </section>
+
+    <section class="closing-section container">
+      <div class="closing-card">
+        <span class="closing-symbol" aria-hidden="true">✳</span>
+        <p>There’s something good<br>in what you’ve already got.</p>
+        <span>MAKE THE MOST OF IT.</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <p>Leftover. <span>Good food. Less waste.</span></p>
+    <p>Made for everyday kitchens.</p>
+  </footer>
+</body>
+</html>
