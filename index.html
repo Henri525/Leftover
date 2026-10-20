@@ -1,18 +1,61 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Leftover</title>
+
+  <meta name="theme-color" content="#244b3b">
+  <meta name="description"
+        content="Turn the ingredients you already have into your next good meal.">
+
+  <title>Leftover — Good food. Less waste.</title>
+
   <link rel="stylesheet" href="./style.css">
+  <script src="./script.js" defer></script>
 </head>
+
 <body>
-  <h1>Leftover.</h1>
-  <p>Dein Kühlschrank. Deine Zutaten. Deine Rezepte.</p>
+  <header class="site-header">
+    <div class="container navigation">
+      <a href="#" class="brand" aria-label="Leftover home">
+        <img src="./logo.jpg" alt="Leftover" class="logo">
+      </a>
 
-  <button id="generate">Rezepte generieren</button>
-  <p id="result"></p>
+      <nav aria-label="Main navigation">
+        <a href="#how-it-works" class="navigation-link">How it works</a>
+        <a href="#kitchen" class="navigation-button">
+          Open my fridge <span aria-hidden="true">↗</span>
+        </a>
+      </nav>
+    </div>
+  </header>
 
-  <script src="./script.js"></script>
-</body>
-</html>
+  <main>
+    <section class="hero container">
+      <div class="hero-content">
+        <p class="eyebrow">
+          <span class="status-dot" aria-hidden="true"></span>
+          Less waste. More possibilities.
+        </p>
+
+        <h1>
+          Your fridge.<br>
+          Your next<br>
+          <em>great meal.</em>
+        </h1>
+
+        <p class="hero-description">
+          Good food starts with what you already have.
+          Tell us what’s in your fridge, flag what needs using,
+          and make room for something delicious.
+        </p>
+
+        <a href="#kitchen" class="primary-button">
+          Let’s see what’s inside
+          <span aria-hidden="true">↗</span>
+        </a>
+
+        <p class="hero-note">A little inspiration. A little less waste.</p>
+      </div>
+
+      <div class="hero-visual" aria-hi
