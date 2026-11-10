@@ -66,7 +66,7 @@ class Recipe(BaseModel):
     steps: list[str]  # FR-16
     appliances: list[Appliance]  # FR-17
     flagged_count: int = 0  # FR-21
-    image_url: str | None = None  # fallback photo from the recipe API
+    image_url: str | None = None  # photo from Spoonacular
 
 
 class GenerateResponse(BaseModel):

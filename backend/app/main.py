@@ -5,14 +5,13 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import images, recipes
+from app.routers import recipes
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 app = FastAPI(title="Leftover")
 
 app.include_router(recipes.router, prefix="/api")
-app.include_router(images.router, prefix="/api")
 
 
 @app.get("/api/health")
