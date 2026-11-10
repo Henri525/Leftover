@@ -11,9 +11,12 @@ from app.services.filters import MAX_RECIPES, select_recipes
 router = APIRouter(tags=["recipes"])
 log = logging.getLogger(__name__)
 
-NOT_AVAILABLE = "Recipes are not available right now. Please try again in a moment."  # FR-34
-NO_RECIPE = "No valid recipe found for these ingredients."  # FR-35
-FEWER = "Only {n} recipe(s) can be made with exactly what you have."  # FR-19
+NOT_AVAILABLE = "Recipes can’t be loaded right now. Try again in a minute."  # FR-34
+NO_RECIPE = "No recipe works with only these ingredients. Add a few more and try again."  # FR-35
+FEWER = {
+    1: "Only one recipe works with exactly what you have.",
+    2: "Only two recipes work with exactly what you have.",
+}  # FR-19
 
 
 @router.post("/generate", response_model=GenerateResponse)
@@ -33,5 +36,5 @@ async def generate(request: GenerateRequest) -> GenerateResponse:
     if not recipes:
         return GenerateResponse(recipes=[], message=NO_RECIPE)
     if len(recipes) < MAX_RECIPES:
-        return GenerateResponse(recipes=recipes, message=FEWER.format(n=len(recipes)))
+        return GenerateResponse(recipes=recipes, message=FEWER[len(recipes)])
     return GenerateResponse(recipes=recipes)

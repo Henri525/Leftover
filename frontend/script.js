@@ -7,6 +7,100 @@ const emptyState = document.querySelector("#empty-state");
 const count = document.querySelector("#ingredient-count");
 const feedback = document.querySelector("#feedback");
 const findRecipesButton = document.querySelector("#find-recipes");
+const heroTitle = document.querySelector("#hero-title");
+
+function setFeedback(text) {
+  feedback.textContent = text;
+  feedback.classList.remove("is-fresh");
+  void feedback.offsetWidth; // restart the animation
+  if (text) feedback.classList.add("is-fresh");
+}
+
+const DEFAULT_TITLE = "Cook with what you already have.";
+const TITLE_LIMIT = 4;
+let tapedBefore = new Set();
+let knownChips = new Set();
+let tapedChips = new Set();
+let introShown = false;
+
+function renderDefaultTitle() {
+  heroTitle.classList.remove("is-long");
+  if (introShown) {
+    heroTitle.textContent = DEFAULT_TITLE;
+    return;
+  }
+  introShown = true;
+  heroTitle.replaceChildren();
+  DEFAULT_TITLE.split(" ").forEach((word, index) => {
+    const span = document.createElement("span");
+    span.className = "intro-word";
+    span.style.setProperty("--i", index);
+    span.textContent = word;
+    heroTitle.append(span, document.createTextNode(" "));
+  });
+}
+
+// The headline lists what is in the fridge. "Use first" items come first
+// and are shown as masking tape.
+function updateHeadline() {
+  if (ingredients.length === 0) {
+    renderDefaultTitle();
+    tapedBefore = new Set();
+    return;
+  }
+
+  const sorted = [...ingredients].sort((a, b) => b.priority - a.priority);
+  const shown = sorted.slice(0, TITLE_LIMIT);
+  const rest = sorted.length - shown.length;
+
+  const parts = shown.map((ingredient) => ({
+    text: ingredient.name,
+    taped: ingredient.priority
+  }));
+  if (rest > 0) {
+    parts.push({ text: `${rest} more`, taped: false });
+  }
+
+  heroTitle.replaceChildren(document.createTextNode("Cook with "));
+
+  // Each item stays on one line together with the punctuation after it.
+  parts.forEach((part, index) => {
+    const isLast = index === parts.length - 1;
+    const before = parts.length - 2;
+
+    if (index > 0) {
+      heroTitle.append(document.createTextNode(isLast ? " and " : " "));
+    }
+
+    const item = document.createElement("span");
+    item.className = "title-item";
+
+    if (part.taped) {
+      const tape = document.createElement("span");
+      tape.className = "tape-word";
+      if (!tapedBefore.has(part.text)) tape.classList.add("is-new");
+      tape.textContent = part.text;
+      item.append(tape);
+    } else {
+      const word = document.createElement("span");
+      if (!knownChips.has(part.text)) word.className = "is-new";
+      word.textContent = part.text;
+      item.append(word);
+    }
+
+    if (isLast) {
+      item.append(document.createTextNode("."));
+    } else if (index < before) {
+      item.append(document.createTextNode(","));
+    }
+
+    heroTitle.append(item);
+  });
+
+  const length = parts.reduce((sum, part) => sum + part.text.length, 10);
+  heroTitle.classList.toggle("is-long", length > 34);
+  tapedBefore = new Set(parts.filter((part) => part.taped).map((part) => part.text));
+}
 
 function normalize(value) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -15,26 +109,37 @@ function normalize(value) {
 function renderIngredients() {
   list.replaceChildren();
 
-  count.textContent = `${ingredients.length} added`;
+  count.textContent =
+    `${ingredients.length} ${ingredients.length === 1 ? "item" : "items"}`;
   emptyState.hidden = ingredients.length > 0;
+  updateHeadline();
 
   ingredients.forEach((ingredient, index) => {
-    const chip = document.createElement("div");
+    const chip = document.createElement("li");
     chip.className = "ingredient-chip";
 
     if (ingredient.priority) {
       chip.classList.add("is-priority");
+      if (!tapedChips.has(ingredient.name)) chip.classList.add("is-stuck");
+    } else if (!knownChips.has(ingredient.name)) {
+      chip.classList.add("is-new");
     }
 
     const nameButton = document.createElement("button");
     nameButton.type = "button";
     nameButton.className = "ingredient-name";
-    nameButton.textContent =
-      `${ingredient.priority ? "● " : ""}${ingredient.name}`;
+    nameButton.textContent = ingredient.name;
+
+    if (ingredient.priority) {
+      const tag = document.createElement("span");
+      tag.className = "use-first-tag";
+      tag.textContent = "Use first";
+      nameButton.append(tag);
+    }
 
     nameButton.setAttribute(
       "aria-label",
-      `Use ${ingredient.name} first`
+      `${ingredient.name}, use first`
     );
 
     nameButton.setAttribute(
@@ -42,14 +147,12 @@ function renderIngredients() {
       String(ingredient.priority)
     );
 
-    nameButton.title = "Click to toggle priority";
+    nameButton.title = "Mark or unmark as use first";
 
     nameButton.addEventListener("click", () => {
       ingredient.priority = !ingredient.priority;
 
-      feedback.textContent = ingredient.priority
-        ? `${ingredient.name} marked as a priority.`
-        : `Priority removed for ${ingredient.name}.`;
+      setFeedback(ingredient.priority ? `${ingredient.name} marked as use first.` : `${ingredient.name} is no longer marked as use first.`);
 
       renderIngredients();
 
@@ -72,13 +175,18 @@ function renderIngredients() {
       ingredients.splice(index, 1);
       renderIngredients();
 
-      feedback.textContent = `${ingredient.name} removed.`;
+      setFeedback(`${ingredient.name} removed.`);
       input.focus();
     });
 
     chip.append(nameButton, removeButton);
     list.append(chip);
   });
+
+  knownChips = new Set(ingredients.map((ingredient) => ingredient.name));
+  tapedChips = new Set(
+    ingredients.filter((ingredient) => ingredient.priority).map((i) => i.name)
+  );
 }
 
 form.addEventListener("submit", (event) => {
@@ -87,7 +195,7 @@ form.addEventListener("submit", (event) => {
   const name = input.value.trim().replace(/\s+/g, " ");
 
   if (!name) {
-    feedback.textContent = "Please enter an ingredient.";
+    setFeedback("Type an ingredient, then press Add.");
     input.focus();
     return;
   }
@@ -97,7 +205,7 @@ form.addEventListener("submit", (event) => {
   );
 
   if (alreadyAdded) {
-    feedback.textContent = "That ingredient is already on your list.";
+    setFeedback(`${name} is already on your list.`);
     input.focus();
     return;
   }
@@ -110,7 +218,7 @@ form.addEventListener("submit", (event) => {
   input.value = "";
   renderIngredients();
 
-  feedback.textContent = `${name} added to your fridge.`;
+  setFeedback(`${name} added.`);
   input.focus();
 });
 
@@ -154,11 +262,29 @@ function formatAmount(ingredient) {
   return `${amount} ${ingredient.unit}`.trim();
 }
 
+function renderSkeletons() {
+  recipeList.replaceChildren();
+  for (let i = 0; i < 3; i += 1) {
+    const card = element("article", "recipe-card is-skeleton");
+    card.style.setProperty("--i", i);
+    card.setAttribute("aria-hidden", "true");
+    card.append(
+      element("div", "recipe-image"),
+      element("div", "recipe-body")
+    );
+    ["skeleton-line", "skeleton-line is-short", "skeleton-line", "skeleton-line is-short"]
+      .forEach((cls) => card.lastChild.append(element("div", cls)));
+    recipeList.append(card);
+  }
+  results.hidden = false;
+}
+
 function renderRecipes(recipes) {
   recipeList.replaceChildren();
 
-  recipes.forEach((recipe) => {
+  recipes.forEach((recipe, index) => {
     const card = element("article", "recipe-card");
+    card.style.setProperty("--i", index);
 
     if (recipe.image_url) {
       const image = element("img", "recipe-image");
@@ -169,12 +295,24 @@ function renderRecipes(recipes) {
     }
 
     const body = element("div", "recipe-body");
+
+    if (recipe.flagged_count) {
+      body.append(element(
+        "span",
+        "recipe-tag",
+        `Uses ${recipe.flagged_count} use-first ${recipe.flagged_count === 1 ? "item" : "items"}`
+      ));
+    }
+
     body.append(element("h3", "recipe-title", recipe.title));
 
-    const meta = [`${recipe.servings} serving${recipe.servings > 1 ? "s" : ""}`];
-    if (recipe.appliances.length) meta.push(recipe.appliances.join(", "));
-    if (recipe.flagged_count) meta.push(`uses ${recipe.flagged_count} priority item(s)`);
-    body.append(element("p", "recipe-meta", meta.join(" · ")));
+    const meta = element("ul", "recipe-meta");
+    meta.append(element("li", "", `Serves ${recipe.servings}`));
+    if (recipe.appliances.length) {
+      const appliances = recipe.appliances.join(", ");
+      meta.append(element("li", "", appliances[0].toUpperCase() + appliances.slice(1)));
+    }
+    body.append(meta);
 
     body.append(element("h4", "recipe-subtitle", "Ingredients"));
     const ingredientList = element("ul", "recipe-ingredients");
@@ -201,13 +339,16 @@ function renderRecipes(recipes) {
 
 findRecipesButton.addEventListener("click", async () => {
   if (ingredients.length === 0) {
-    feedback.textContent = "Add an ingredient first to get started.";
+    setFeedback("Add at least one ingredient to find recipes.");
     input.focus();
     return;
   }
 
   findRecipesButton.disabled = true;
-  feedback.textContent = "Looking for recipes…";
+  findRecipesButton.classList.add("is-loading");
+  setFeedback("");
+  renderSkeletons();
+  results.scrollIntoView({ behavior: "smooth", block: "start" });
 
   try {
     const response = await fetch("/api/generate", {
@@ -222,18 +363,14 @@ findRecipesButton.addEventListener("click", async () => {
 
     const data = await response.json();
     renderRecipes(data.recipes);
-    feedback.textContent = data.message || "";
-
-    if (data.recipes.length) {
-      results.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    setFeedback(data.message || "");
   } catch (error) {
     console.error(error);
     renderRecipes([]);
-    feedback.textContent =
-      "Recipes are not available right now. Please try again in a moment.";
+    setFeedback("Recipes can’t be loaded right now. Try again in a minute.");
   } finally {
     findRecipesButton.disabled = false;
+    findRecipesButton.classList.remove("is-loading");
   }
 });
 
