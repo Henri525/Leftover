@@ -9,16 +9,42 @@ const feedback = document.querySelector("#feedback");
 const findRecipesButton = document.querySelector("#find-recipes");
 const heroTitle = document.querySelector("#hero-title");
 
+function setFeedback(text) {
+  feedback.textContent = text;
+  feedback.classList.remove("is-fresh");
+  void feedback.offsetWidth; // restart the animation
+  if (text) feedback.classList.add("is-fresh");
+}
+
 const DEFAULT_TITLE = "Cook with what you already have.";
 const TITLE_LIMIT = 4;
 let tapedBefore = new Set();
+let knownChips = new Set();
+let tapedChips = new Set();
+let introShown = false;
+
+function renderDefaultTitle() {
+  heroTitle.classList.remove("is-long");
+  if (introShown) {
+    heroTitle.textContent = DEFAULT_TITLE;
+    return;
+  }
+  introShown = true;
+  heroTitle.replaceChildren();
+  DEFAULT_TITLE.split(" ").forEach((word, index) => {
+    const span = document.createElement("span");
+    span.className = "intro-word";
+    span.style.setProperty("--i", index);
+    span.textContent = word;
+    heroTitle.append(span, document.createTextNode(" "));
+  });
+}
 
 // The headline lists what is in the fridge. "Use first" items come first
 // and are shown as masking tape.
 function updateHeadline() {
   if (ingredients.length === 0) {
-    heroTitle.textContent = DEFAULT_TITLE;
-    heroTitle.classList.remove("is-long");
+    renderDefaultTitle();
     tapedBefore = new Set();
     return;
   }
@@ -56,7 +82,10 @@ function updateHeadline() {
       tape.textContent = part.text;
       item.append(tape);
     } else {
-      item.append(document.createTextNode(part.text));
+      const word = document.createElement("span");
+      if (!knownChips.has(part.text)) word.className = "is-new";
+      word.textContent = part.text;
+      item.append(word);
     }
 
     if (isLast) {
@@ -91,6 +120,9 @@ function renderIngredients() {
 
     if (ingredient.priority) {
       chip.classList.add("is-priority");
+      if (!tapedChips.has(ingredient.name)) chip.classList.add("is-stuck");
+    } else if (!knownChips.has(ingredient.name)) {
+      chip.classList.add("is-new");
     }
 
     const nameButton = document.createElement("button");
@@ -120,9 +152,7 @@ function renderIngredients() {
     nameButton.addEventListener("click", () => {
       ingredient.priority = !ingredient.priority;
 
-      feedback.textContent = ingredient.priority
-        ? `${ingredient.name} marked as use first.`
-        : `${ingredient.name} is no longer marked as use first.`;
+      setFeedback(ingredient.priority ? `${ingredient.name} marked as use first.` : `${ingredient.name} is no longer marked as use first.`);
 
       renderIngredients();
 
@@ -145,13 +175,18 @@ function renderIngredients() {
       ingredients.splice(index, 1);
       renderIngredients();
 
-      feedback.textContent = `${ingredient.name} removed.`;
+      setFeedback(`${ingredient.name} removed.`);
       input.focus();
     });
 
     chip.append(nameButton, removeButton);
     list.append(chip);
   });
+
+  knownChips = new Set(ingredients.map((ingredient) => ingredient.name));
+  tapedChips = new Set(
+    ingredients.filter((ingredient) => ingredient.priority).map((i) => i.name)
+  );
 }
 
 form.addEventListener("submit", (event) => {
@@ -160,7 +195,7 @@ form.addEventListener("submit", (event) => {
   const name = input.value.trim().replace(/\s+/g, " ");
 
   if (!name) {
-    feedback.textContent = "Type an ingredient, then press Add.";
+    setFeedback("Type an ingredient, then press Add.");
     input.focus();
     return;
   }
@@ -170,7 +205,7 @@ form.addEventListener("submit", (event) => {
   );
 
   if (alreadyAdded) {
-    feedback.textContent = `${name} is already on your list.`;
+    setFeedback(`${name} is already on your list.`);
     input.focus();
     return;
   }
@@ -183,7 +218,7 @@ form.addEventListener("submit", (event) => {
   input.value = "";
   renderIngredients();
 
-  feedback.textContent = `${name} added.`;
+  setFeedback(`${name} added.`);
   input.focus();
 });
 
@@ -227,11 +262,29 @@ function formatAmount(ingredient) {
   return `${amount} ${ingredient.unit}`.trim();
 }
 
+function renderSkeletons() {
+  recipeList.replaceChildren();
+  for (let i = 0; i < 3; i += 1) {
+    const card = element("article", "recipe-card is-skeleton");
+    card.style.setProperty("--i", i);
+    card.setAttribute("aria-hidden", "true");
+    card.append(
+      element("div", "recipe-image"),
+      element("div", "recipe-body")
+    );
+    ["skeleton-line", "skeleton-line is-short", "skeleton-line", "skeleton-line is-short"]
+      .forEach((cls) => card.lastChild.append(element("div", cls)));
+    recipeList.append(card);
+  }
+  results.hidden = false;
+}
+
 function renderRecipes(recipes) {
   recipeList.replaceChildren();
 
-  recipes.forEach((recipe) => {
+  recipes.forEach((recipe, index) => {
     const card = element("article", "recipe-card");
+    card.style.setProperty("--i", index);
 
     if (recipe.image_url) {
       const image = element("img", "recipe-image");
@@ -286,13 +339,16 @@ function renderRecipes(recipes) {
 
 findRecipesButton.addEventListener("click", async () => {
   if (ingredients.length === 0) {
-    feedback.textContent = "Add at least one ingredient to find recipes.";
+    setFeedback("Add at least one ingredient to find recipes.");
     input.focus();
     return;
   }
 
   findRecipesButton.disabled = true;
-  feedback.textContent = "Finding recipes…";
+  findRecipesButton.classList.add("is-loading");
+  setFeedback("");
+  renderSkeletons();
+  results.scrollIntoView({ behavior: "smooth", block: "start" });
 
   try {
     const response = await fetch("/api/generate", {
@@ -307,18 +363,14 @@ findRecipesButton.addEventListener("click", async () => {
 
     const data = await response.json();
     renderRecipes(data.recipes);
-    feedback.textContent = data.message || "";
-
-    if (data.recipes.length) {
-      results.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    setFeedback(data.message || "");
   } catch (error) {
     console.error(error);
     renderRecipes([]);
-    feedback.textContent =
-      "Recipes can’t be loaded right now. Try again in a minute.";
+    setFeedback("Recipes can’t be loaded right now. Try again in a minute.");
   } finally {
     findRecipesButton.disabled = false;
+    findRecipesButton.classList.remove("is-loading");
   }
 });
 
