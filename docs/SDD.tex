@@ -1,0 +1,483 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage[hidelinks,pdftitle={Software Design Document: Leftover},pdfauthor={Group 1}]{hyperref}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{\fill}
+  {\Huge\bfseries Software Design Document\par}
+  \vspace{1.5em}
+  {\LARGE Leftover\par}
+  \vspace{3em}
+  {\large Group 1\par}
+  \vspace{0.5em}
+  {\large 6 November 2026\par}
+  \vspace*{\fill}
+\end{titlepage}
+
+\setcounter{page}{2}
+\tableofcontents
+\clearpage
+
+\section{Architecture}
+
+\subsection{Layers}
+
+Leftover has three layers. A layer calls only the layer directly below it. Inside the presentation layer, the screens use the two browser stores: only the Setup Screen uses the Device Store, and every screen uses the Visit Store. Inside the application layer, only the Recipe Service calls the Grocery Service, so the checks run on the server and cannot be skipped. The Language Model and the Image Model are outside the system. Only the Language Model Gateway calls the Language Model, and only the Image Model Gateway calls the Image Model, so no screen can reach either model.
+
+\paragraph{Physical split.} The presentation layer, with both browser stores, runs in the user's browser. The application and data layers run on the computer that runs Leftover, called the server here, and keep no data of a visit. Both models are outside the system: the Language Model in the cloud, reached through an API, and the Image Model as a separate program on the computer that runs Leftover.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\textwidth]{leftover-layers.png}
+  \caption{The three layers of Leftover, with both models outside the system.}
+  \label{fig:layers}
+\end{figure}
+
+\newpage
+\paragraph{Presentation layer.} The screens the user sees and the two browser stores. The screens show data and messages and call only the application layer, apart from their use of the browser stores.
+
+\begin{center}\small
+\begin{tabular}{|p{2.5cm}|p{5cm}|p{4.8cm}|p{1.9cm}|}
+\hline
+\textbf{Component} & \textbf{Role} & \textbf{FR} & \textbf{NFR} \tabularnewline
+\hline
+\raggedright Device Store & \raggedright Remembered basics and appliances, in the browser on the user's own device; used only by the Setup Screen. & \raggedright \mbox{FR-50} & \raggedright \mbox{NFR-3} \tabularnewline
+\hline
+\raggedright Visit Store & \raggedright Selection, groceries, servings, language and recipes of the current visit, in the browser's session storage, which is cleared when the tab or window closes. & \raggedright \mbox{FR-10}, \mbox{FR-41} & \raggedright \mbox{NFR-6} \tabularnewline
+\hline
+\raggedright Setup Screen & \raggedright Offers the basics, which it gets from the Grocery Service, and the appliances as the first step; reads and writes the Device Store and puts the selection in the Visit Store. & \raggedright \mbox{FR-1}, \mbox{FR-2}, \mbox{FR-3}, \mbox{FR-50} & \raggedright \mbox{NFR-3} \tabularnewline
+\hline
+\raggedright Grocery Screen & \raggedright Search bar, quantity, unit and flag; change and remove groceries; keeps the groceries in the Visit Store. & \raggedright \mbox{FR-4}, \mbox{FR-5}, \mbox{FR-6}, \mbox{FR-7}, \mbox{FR-22}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-37}, \mbox{FR-38}, \mbox{FR-39}, \mbox{FR-46} & \raggedright \mbox{NFR-3} \tabularnewline
+\hline
+\raggedright Generate Screen & \raggedright Servings, language and the generate button; one call to the Recipe Service with the data of the Visit Store; keeps the result there; shows refusals. & \raggedright \mbox{FR-9}, \mbox{FR-25}, \mbox{FR-30}, \mbox{FR-31}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-40}, \mbox{FR-43}, \mbox{FR-47} & \raggedright \mbox{NFR-3} \tabularnewline
+\hline
+\raggedright Recipe Screen & \raggedright Shows the recipes of the Visit Store, notices and images; sends the clicked recipe to the Image Service and keeps the image only in the memory of the page. & \raggedright \mbox{FR-14}, \mbox{FR-15}, \mbox{FR-16}, \mbox{FR-17}, \mbox{FR-18}, \mbox{FR-19}, \mbox{FR-21}, \mbox{FR-34}, \mbox{FR-35}, \mbox{FR-49}, \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6} \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{Application layer.} The rules of Leftover. Each service is called by screens and calls only the layer below, apart from the Recipe Service's call to the Grocery Service. No service keeps data of a visit.
+
+\begin{center}\small
+\begin{tabular}{|p{2.5cm}|p{5cm}|p{4.8cm}|p{1.9cm}|}
+\hline
+\textbf{Component} & \textbf{Role} & \textbf{FR} & \textbf{NFR} \tabularnewline
+\hline
+\raggedright Grocery Service & \raggedright Offers the entries marked as basics; matches typed text to the list; checks a grocery at entry, and every grocery again when the Recipe Service asks; keeps nothing. & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-6}, \mbox{FR-8}, \mbox{FR-22}, \mbox{FR-23}, \mbox{FR-30}, \mbox{FR-32}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-37}, \mbox{FR-40}, \mbox{FR-42}, \mbox{FR-46} & \raggedright -- \tabularnewline
+\hline
+\raggedright Recipe Service & \raggedright Takes the selection, groceries, servings and language with the generate call; has every grocery checked again; requests candidates only if nothing is refused; drops invalid recipes against the list; ranks and picks the best three; keeps nothing. & \raggedright \mbox{FR-10}, \mbox{FR-11}, \mbox{FR-12}, \mbox{FR-13}, \mbox{FR-14}, \mbox{FR-18}, \mbox{FR-19}, \mbox{FR-20}, \mbox{FR-21}, \mbox{FR-26}, \mbox{FR-27}, \mbox{FR-28}, \mbox{FR-29}, \mbox{FR-30}, \mbox{FR-31}, \mbox{FR-34}, \mbox{FR-35}, \mbox{FR-40}, \mbox{FR-44}, \mbox{FR-45}, \mbox{FR-47}, \mbox{FR-48}, \mbox{FR-49} & \raggedright \mbox{NFR-1}, \mbox{NFR-2}, \mbox{NFR-3}, \mbox{NFR-5} \tabularnewline
+\hline
+\raggedright Image Service & \raggedright Takes the clicked recipe with the image request, requests its image and returns it; keeps nothing. & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-7} \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{Data and model access layer.} The Ingredient List and the two gateways. A gateway is the only way out to its model. None of them keeps data of a visit.
+
+\begin{center}\small
+\begin{tabular}{|p{2.5cm}|p{5cm}|p{4.8cm}|p{1.9cm}|}
+\hline
+\textbf{Component} & \textbf{Role} & \textbf{FR} & \textbf{NFR} \tabularnewline
+\hline
+\raggedright Ingredient List & \raggedright Fixed list with a German and an English name per entry; the eight basics of \mbox{FR-2} are entries marked as basics. & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-11}, \mbox{FR-23}, \mbox{FR-46} & \raggedright \mbox{NFR-3} \tabularnewline
+\hline
+\raggedright Language Model Gateway & \raggedright Only caller of the Language Model; limits what is sent, waits at most 25 seconds and reads the answer. & \raggedright \mbox{FR-27}, \mbox{FR-34}, \mbox{FR-45}, \mbox{FR-49} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-5} \tabularnewline
+\hline
+\raggedright Image Model Gateway & \raggedright Only caller of the Image Model; limits what is sent, waits at most 60 seconds and reads the answer; leaves no image file on the computer that runs Leftover. & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6}, \mbox{NFR-7} \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{Remembered basics and appliances.} The Device Store keeps them in the browser on the user's own device (\mbox{FR-50}, \mbox{NFR-3}). Only the Setup Screen uses it: the Setup Screen selects the remembered entries again at the next visit and puts the current selection in the Visit Store. The names of the basics come from the Ingredient List through the Grocery Service (\mbox{FR-2}).
+
+\paragraph{Data of a visit.} The Visit Store keeps the selection, groceries, servings, language and recipes of the current visit in the browser's session storage, which the browser clears when the tab or window closes (\mbox{FR-41}, \mbox{NFR-6}). Generated images stay only in the memory of the page (AD-5). The server keeps none of it: every generate call carries the selection, groceries, servings and language to the Recipe Service, and every image request carries the clicked recipe to the Image Service.
+
+\paragraph{Pressing generate.} The Generate Screen makes one call, to the Recipe Service, with the data of the Visit Store. The Recipe Service first asks the Grocery Service to check every grocery again (\mbox{FR-30}, \mbox{FR-40}). It requests candidates from the Language Model Gateway only if nothing is refused; otherwise it returns the refusals, which the Generate Screen shows (\mbox{FR-33}, \mbox{FR-36}). The Generate Screen keeps the returned recipes in the Visit Store, and the Recipe Screen shows them from there.
+
+\paragraph{Ingredient names.} The Recipe Service reads the Ingredient List. It sends entries of the list to the Language Model, which \mbox{NFR-3} allows, and compares the ingredients of every returned recipe with the list, so that the check of \mbox{FR-11} compares names from one list (\mbox{OQ-7}). The eight basics of \mbox{FR-2} are entries of the list, marked as basics, so selected basics are sent and compared in the same way.
+
+\subsection{Design decisions}
+
+Each decision below is forced by the requirements it names. The components are those of Section~1.1.
+
+\paragraph{AD-1: Layered server between browser and models.} The browser runs only the presentation layer, and every call to a model passes through the application and data layers on the computer that runs Leftover, where the Recipe Service has the Grocery Service check every grocery again before it requests any candidate.
+\begin{description}
+  \item[Because:] \mbox{FR-30} and \mbox{FR-40} (check again at generate); \mbox{FR-11}, \mbox{FR-12}, \mbox{FR-13}, \mbox{FR-20} and \mbox{FR-26} (drop invalid recipes); \mbox{NFR-1} and \mbox{NFR-2} (show only valid recipes); \mbox{FR-51}, because the Image Model runs on the computer that runs Leftover (change list, Glossary) and a browser on another device cannot reach it; \mbox{NFR-3}, because one place limits what leaves the system.
+  \item[Rejected:] A page that runs the checks in the browser and calls both models from there. A changed or broken page could skip the checks of \mbox{FR-11} to \mbox{FR-13}, and it could not reach the Image Model from another device. The page would also have to contain the API key of the Language Model, where any user could read it.
+  \item[Cost:] A server must run for every visit; every generate adds a round trip between browser and server to the 30 seconds of \mbox{NFR-5}; because the server keeps no data of a visit, every generate call carries the selection, groceries, servings and language (AD-6).
+\end{description}
+
+\paragraph{AD-2: Groceries only from the fixed ingredient list.} The Grocery Service accepts a grocery only as an entry of the Ingredient List, and the Recipe Service sends the entries of the entered groceries and of the selected basics, each with an identifier, to the Language Model and accepts a recipe ingredient only if it carries the identifier of a sent entry [ASSUMPTION].
+\begin{description}
+  \item[Because:] \mbox{FR-5}, \mbox{FR-23} and \mbox{FR-46} (selection from the list in German or English, refusal of any other text); \mbox{FR-2} and \mbox{FR-29} (the basics are list entries marked as basics, so their amounts are not checked); \mbox{FR-11} and \mbox{NFR-1} (compare recipe ingredients with what the user has); \mbox{NFR-3}, which allows entries of the list to be sent.
+  \item[Rejected:] Free text, or matching the returned names to the list by how similar they look. Both bring back the interpretation of names that change C1 removed, and a wrong match would let a recipe with a missing ingredient pass \mbox{FR-11}.
+  \item[Cost:] Someone has to write and keep the list, including the eight basics (\mbox{OQ-6}); a grocery that is not in the list cannot be entered at all (\mbox{FR-46}); a recipe whose ingredient the model names without a valid identifier is dropped instead of repaired, so fewer valid recipes may remain (\mbox{FR-19}).
+  \item[Answers \mbox{OQ-7}:] The Language Model names each ingredient by the identifier of a sent entry. An ingredient without such an identifier counts as not entered, and its recipe is dropped (\mbox{FR-11}). The recipe shows the list name in the chosen language (\mbox{FR-23}, \mbox{FR-47}).
+  \item[Answers \mbox{SDD-6}:] The eight basics of \mbox{FR-2} are entries of the Ingredient List, marked as basics, each with a German and an English name.
+\end{description}
+
+\paragraph{AD-3: Cloud Language Model through an API.} The Language Model Gateway requests the candidate recipes from a cloud Language Model through its API, not from a model on the computer that runs Leftover.
+\begin{description}
+  \item[Because:] \mbox{FR-27} and \mbox{FR-45} (candidates and conversions), \mbox{NFR-5} and \mbox{NFR-7}. The demo laptop must run the Image Model, which needs about 12 to 16 GB of memory; a local language model next to it would compete for that memory and slow down both, while a cloud model adds no load to the laptop.
+  \item[Rejected:] A local language model next to the Image Model, which would keep all data on the computer that runs Leftover.
+  \item[Cost:] The entered data leaves the system for a third-party provider (\mbox{NFR-3}, \mbox{OQ-2}); every generate costs a request (\mbox{OQ-3}); Leftover depends on the network and the provider (\mbox{FR-34}, \mbox{NFR-4}); the converted amounts are the model's estimates (\mbox{OQ-4}).
+  \item[Answers \mbox{SDD-3}:] The conversions of \mbox{FR-45} travel in the same request as the candidates. For every recipe ingredient the model also returns the amount in the unit the user entered for that grocery [ASSUMPTION], so one generate makes one request.
+\end{description}
+
+\paragraph{AD-4: One client component per external model.} Each model has exactly one client component, the Language Model Gateway and the Image Model Gateway, and no other component calls a model.
+\begin{description}
+  \item[Because:] \mbox{NFR-3}, parts (a) and (b), because what is sent to each model is limited in one place; \mbox{FR-34}, \mbox{FR-49}, \mbox{FR-52} and \mbox{NFR-4}, because a failure or an unreadable answer becomes one notice; \mbox{NFR-5} and \mbox{NFR-7}, because one place sets the waiting time.
+  \item[Rejected:] The Recipe Service and the Image Service each call their model directly.
+  \item[Cost:] A valid answer that arrives after the limit is thrown away, even when it would still have fitted into the 30 seconds of \mbox{NFR-5}.
+  \item[Answers \mbox{SDD-2}:] The Language Model counts as not available when it has not answered within 25 seconds [ASSUMPTION], so the checks and the round trip still fit into the 30 seconds of \mbox{NFR-5}. The Image Model counts as not available after 60 seconds [ASSUMPTION]. The gateway then reports a failure, and the Recipe Screen shows the notice of \mbox{FR-34} or \mbox{FR-52}.
+\end{description}
+
+\paragraph{AD-5: Images only on click, separate from generate.} Generate requests no images; when the user clicks a recipe card, the Recipe Screen sends that recipe to the Image Service, which requests its image and returns it, and the Recipe Screen keeps the image only in the memory of the page, not in the Visit Store.
+\begin{description}
+  \item[Because:] \mbox{FR-51} (image on click); \mbox{FR-52} (the recipe stays without an image); \mbox{NFR-5} (30 seconds for the recipe text only); \mbox{NFR-7} (60 seconds per image); \mbox{NFR-3}, part (b) (only the clicked recipe's name and ingredients are sent); \mbox{NFR-6} (images only for the visit).
+  \item[Rejected:] Generating the images of all shown recipes as part of generate.
+  \item[Cost:] The user waits up to 60 seconds after the first click on a card; an image is gone when the tab closes or the page reloads, so a later click requests it again; the Recipe Screen has to show an image that arrives after the recipe is shown.
+  \item[Answers \mbox{SDD-4}:] A second click on the same card shows the kept image without a new request. If the first request failed, a new click requests the image again.
+  \item[Answers \mbox{SDD-7}:] The Recipe Screen keeps generated images only in the memory of the page, not in the Visit Store. They are gone when the tab closes or the page reloads, and a later click requests the image again, as for \mbox{SDD-4}.
+\end{description}
+
+\paragraph{AD-6: Visit data in the browser's session storage; basics and appliances in the browser.} The server keeps no data of a visit: the Visit Store keeps the selection, groceries, servings, language and recipes in the browser's session storage, which is cleared when the tab or window closes, generated images stay only in the memory of the page (AD-5), and the remembered basics and appliances are kept only in the Device Store in the browser.
+\begin{description}
+  \item[Because:] \mbox{NFR-6} and \mbox{FR-41} (data kept only for the visit, so the user can change it and try again; \mbox{NFR-6} ends a visit by closing the page or window, which clears the session storage); \mbox{FR-50} and \mbox{NFR-3} (the remembered selection only on the user's own device, with no login or account).
+  \item[Rejected:] A Visit Store on the server that deletes a visit after a time without requests. The server cannot see a tab close, so the data would stay on the server after the visit until the time runs out.
+  \item[Cost:] Every generate call carries the selection, groceries, servings and language, and every image request carries the clicked recipe; a second tab starts a visit of its own; the remembered selection is lost when the user deletes the browser data or uses another browser or device.
+  \item[Answers \mbox{SDD-5}:] The server never keeps data of a visit, so it does not need to know when a visit ends. The browser clears the Visit Store when the tab or window closes.
+\end{description}
+
+\section{Design}
+
+\subsection{Component diagram}
+
+Figure~\ref{fig:components} shows Leftover as eight components, grouped by where they run. The Web UI and the Browser Store group the presentation layer of Section~1.1. The six components on the server are the application and data layers of Section~1.1, unchanged. Each component provides one interface, drawn as a ball. Each dependency is a required interface, drawn as a socket and joined to the matching ball. The Language Model and the Image Model are external \guillemotleft system\guillemotright{} components, installed or bought, not built. The Image Model runs on the computer that runs Leftover, but outside the system (Section~1.1), so it is drawn outside the Server frame.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\textwidth]{leftover-components.png}
+  \caption{UML component diagram of Leftover, with both models as external systems.}
+  \label{fig:components}
+\end{figure}
+
+\newpage
+\paragraph{Components.} The FR and NFR numbers of a grouped component are those of the Section~1.1 components it contains.
+
+\begin{center}\small
+\begin{tabular}{|p{2.6cm}|p{3.6cm}|p{5.8cm}|p{1.9cm}|}
+\hline
+\textbf{Component} & \raggedright\textbf{Contains (Section 1.1)} & \textbf{FR} & \textbf{NFR} \tabularnewline
+\hline
+\raggedright Web UI & \raggedright Setup Screen, Grocery Screen, Generate Screen, Recipe Screen & \raggedright \mbox{FR-1}, \mbox{FR-2}, \mbox{FR-3}, \mbox{FR-4}, \mbox{FR-5}, \mbox{FR-6}, \mbox{FR-7}, \mbox{FR-9}, \mbox{FR-14}, \mbox{FR-15}, \mbox{FR-16}, \mbox{FR-17}, \mbox{FR-18}, \mbox{FR-19}, \mbox{FR-21}, \mbox{FR-22}, \mbox{FR-25}, \mbox{FR-30}, \mbox{FR-31}, \mbox{FR-33}, \mbox{FR-34}, \mbox{FR-35}, \mbox{FR-36}, \mbox{FR-37}, \mbox{FR-38}, \mbox{FR-39}, \mbox{FR-40}, \mbox{FR-43}, \mbox{FR-46}, \mbox{FR-47}, \mbox{FR-49}, \mbox{FR-50}, \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6} \tabularnewline
+\hline
+\raggedright Browser Store & \raggedright Device Store, Visit Store & \raggedright \mbox{FR-10}, \mbox{FR-41}, \mbox{FR-50} & \raggedright \mbox{NFR-3}, \mbox{NFR-6} \tabularnewline
+\hline
+\raggedright Grocery Service & \raggedright Grocery Service (unchanged) & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-6}, \mbox{FR-8}, \mbox{FR-22}, \mbox{FR-23}, \mbox{FR-30}, \mbox{FR-32}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-37}, \mbox{FR-40}, \mbox{FR-42}, \mbox{FR-46} & \raggedright -- \tabularnewline
+\hline
+\raggedright Recipe Service & \raggedright Recipe Service (unchanged) & \raggedright \mbox{FR-10}, \mbox{FR-11}, \mbox{FR-12}, \mbox{FR-13}, \mbox{FR-14}, \mbox{FR-18}, \mbox{FR-19}, \mbox{FR-20}, \mbox{FR-21}, \mbox{FR-26}, \mbox{FR-27}, \mbox{FR-28}, \mbox{FR-29}, \mbox{FR-30}, \mbox{FR-31}, \mbox{FR-34}, \mbox{FR-35}, \mbox{FR-40}, \mbox{FR-44}, \mbox{FR-45}, \mbox{FR-47}, \mbox{FR-48}, \mbox{FR-49} & \raggedright \mbox{NFR-1}, \mbox{NFR-2}, \mbox{NFR-3}, \mbox{NFR-5} \tabularnewline
+\hline
+\raggedright Image Service & \raggedright Image Service (unchanged) & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-7} \tabularnewline
+\hline
+\raggedright Ingredient List & \raggedright Ingredient List (unchanged) & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-11}, \mbox{FR-23}, \mbox{FR-46} & \raggedright \mbox{NFR-3} \tabularnewline
+\hline
+\raggedright Language Model Gateway & \raggedright Language Model Gateway (unchanged) & \raggedright \mbox{FR-27}, \mbox{FR-34}, \mbox{FR-45}, \mbox{FR-49} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-5} \tabularnewline
+\hline
+\raggedright Image Model Gateway & \raggedright Image Model Gateway (unchanged) & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6}, \mbox{NFR-7} \tabularnewline
+\hline
+\raggedright Language Model \guillemotleft system\guillemotright{} & \raggedright external, installed or bought & \multicolumn{2}{p{8.1cm}|}{\raggedright outside the system, used by the Language Model Gateway} \tabularnewline
+\hline
+\raggedright Image Model \guillemotleft system\guillemotright{} & \raggedright external, installed or bought & \multicolumn{2}{p{8.1cm}|}{\raggedright outside the system, used by the Image Model Gateway} \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\newpage
+\paragraph{Interfaces.} Every assembly in Figure~\ref{fig:components} is a call of Figure~\ref{fig:layers}.
+
+\begin{center}\small
+\begin{tabular}{|p{2.8cm}|p{2.7cm}|p{2.9cm}|p{5.4cm}|}
+\hline
+\textbf{Interface} & \textbf{Provided by} & \textbf{Required by} & \textbf{Offers} \tabularnewline
+\hline
+\raggedright IScreens & \raggedright Web UI & \raggedright the user & \raggedright The screens of Section 1.1, to the user. \tabularnewline
+\hline
+\raggedright IStoredData & \raggedright Browser Store & \raggedright Web UI & \raggedright The remembered basics and appliances, and the data of the current visit. \tabularnewline
+\hline
+\raggedright IGroceryCheck & \raggedright Grocery Service & \raggedright Web UI, Recipe Service & \raggedright The basics from the list, matching of typed text, and the checks of a grocery. \tabularnewline
+\hline
+\raggedright IRecipes & \raggedright Recipe Service & \raggedright Web UI & \raggedright Up to three valid recipes, or refusals, a notice or ``no valid recipe''. \tabularnewline
+\hline
+\raggedright IRecipeImage & \raggedright Image Service & \raggedright Web UI & \raggedright The image of a clicked recipe, or a failure. \tabularnewline
+\hline
+\raggedright IIngredientEntries & \raggedright Ingredient List & \raggedright Grocery Service, Recipe Service & \raggedright Entries with German and English names and the mark for basics. \tabularnewline
+\hline
+\raggedright ICandidates & \raggedright Language Model Gateway & \raggedright Recipe Service & \raggedright Up to six candidates with converted amounts, or a failure after 25 seconds. \tabularnewline
+\hline
+\raggedright IImageGeneration & \raggedright Image Model Gateway & \raggedright Image Service & \raggedright An image for a recipe name and its ingredients, or a failure after 60 seconds. \tabularnewline
+\hline
+\raggedright ITextCompletion & \raggedright Language Model & \raggedright Language Model Gateway & \raggedright Text answers through the provider's API. \tabularnewline
+\hline
+\raggedright ITextToImage & \raggedright Image Model & \raggedright Image Model Gateway & \raggedright Images from a text description. \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{Rules of Sections 1.1 and 1.2.} The Web UI has sockets only for the Browser Store and the three services, so no screen reaches the Ingredient List or a gateway. Only the Language Model Gateway connects to the Language Model, and only the Image Model Gateway connects to the Image Model (\mbox{AD-4}). The only assembly between two server components of the same layer is the Recipe Service's socket for IGroceryCheck, so the checks run on the server (\mbox{AD-1}). No server component provides an interface that keeps data of a visit (\mbox{AD-6}).
+
+\subsection{Sequence diagram}
+
+Figure~\ref{fig:seq-generate} shows what happens when the user presses generate. The lifelines are the User, the components of Section~2.1 that take part, and the Language Model as an external \guillemotleft system\guillemotright{}. Calls are solid lines with filled heads, and returns are dashed lines with open heads. The numbers in brackets below are the messages of the figure.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.93\textheight,keepaspectratio]{leftover-sequence-generate.png}
+  \caption{UML sequence diagram of pressing generate, with its three alternatives.}
+  \label{fig:seq-generate}
+\end{figure}
+
+\paragraph{Main path.}
+\begin{description}
+  \item[Start (1--4):] The user presses generate (\mbox{FR-9}). The Web UI reads the selection, groceries, servings and language from the Browser Store and sends them in one call to the Recipe Service (\mbox{FR-10}).
+  \item[Check again (5--8):] The Recipe Service asks the Grocery Service to check every grocery again (\mbox{FR-30}, \mbox{FR-40}). In the loop [each grocery], the Grocery Service checks each grocery against the Ingredient List (\mbox{FR-46}). It returns the check result: the refusals with their reasons, if any (\mbox{FR-36}).
+  \item[Request (11--14):] The Recipe Service reads the entries of the entered groceries and selected basics from the Ingredient List. It sends them, with the appliances, flags, servings and language, to the Language Model Gateway (\mbox{FR-27}, \mbox{NFR-3}), which alone calls the Language Model (\mbox{AD-4}).
+  \item[Wait and check (15):] The gateway waits at most 25 seconds and checks that the answer can be read as recipes (\mbox{FR-49}, \mbox{NFR-4}).
+  \item[Candidates (19--20):] Only in the [else] branch does the Language Model's answer arrive (19). The gateway returns up to six candidates, each ingredient with an identifier and a converted amount (\mbox{FR-27}, \mbox{FR-45}).
+  \item[Drop (21):] The Recipe Service drops every candidate with an identifier that was not sent (\mbox{FR-11}), an appliance not selected (\mbox{FR-12}), more than an entered quantity for the chosen servings (\mbox{FR-20}, \mbox{FR-26}) or none of the flagged groceries (\mbox{FR-13}). The amounts of basics are not checked (\mbox{FR-29}). This keeps \mbox{NFR-1} and \mbox{NFR-2}.
+  \item[Rank (22--23):] The Recipe Service ranks the rest by the number of flagged groceries and keeps the best three (\mbox{FR-21}, \mbox{FR-28}). It returns up to three valid recipes, best first, as IRecipes offers (Section~2.1).
+  \item[Keep (27):] The Web UI keeps the shown recipes in the Browser Store, which holds them only for the visit (\mbox{FR-41}, \mbox{NFR-6}).
+\end{description}
+
+\paragraph{Unhappy paths and alternatives.}
+
+\begin{center}\small
+\begin{tabular}{|p{3.4cm}|p{1.8cm}|p{5.2cm}|p{3.4cm}|}
+\hline
+\textbf{Branch} & \textbf{Messages} & \textbf{What the user sees} & \textbf{FR and NFR} \tabularnewline
+\hline
+\raggedright [refused]: no grocery entered, or a grocery refused & 9--10 & \raggedright One message that names every refused grocery with its reason. Neither the Language Model Gateway nor the Language Model receives a message. & \raggedright \mbox{FR-30}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-40}, \mbox{FR-46} \tabularnewline
+\hline
+\raggedright [no answer within 25~s or unreadable] & 15--18 & \raggedright A short notice instead of recipes. The Language Model sends no return in this branch, and no recipe reaches the Web UI. & \raggedright \mbox{FR-34}, \mbox{FR-49}, \mbox{NFR-4} \tabularnewline
+\hline
+\raggedright [none left] & 24 & \raggedright ``no valid recipe''. & \raggedright \mbox{FR-35} \tabularnewline
+\hline
+\raggedright [one or two left] & 25 & \raggedright The recipes, and that fewer than three remain. & \raggedright \mbox{FR-18}, \mbox{FR-19} \tabularnewline
+\hline
+\raggedright [else] & 26 & \raggedright The best three, each with its ingredients, amounts, steps and appliances. & \raggedright \mbox{FR-14}, \mbox{FR-15}, \mbox{FR-16}, \mbox{FR-17} \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{Time.} The gateway gives up after 25 seconds (15, \mbox{AD-4}), so the checks before and after the request still fit into the 30 seconds of \mbox{NFR-5}. The Web UI never receives more than three recipes (23).
+
+\clearpage
+
+\section{Traceability}
+
+The table of components has one row for each of the twelve components of Section~1.1, with the FR and NFR numbers of the tables of Section~1.1, which Figure~1 shows as well. The Language Model and the Image Model are outside the system and have no row. Section~2.1 groups the screens as the Web UI and the two stores as the Browser Store. Section~2.2 shows only pressing generate, so components that take no part in it do not appear there.
+
+\paragraph{Components.}
+
+\begin{center}\small
+\begin{tabular}{|p{2.6cm}|p{5.3cm}|p{1.7cm}|p{4.3cm}|}
+\hline
+\textbf{Component} & \textbf{FR} & \textbf{NFR} & \textbf{Appears in} \tabularnewline
+\hline
+\raggedright Device Store & \raggedright \mbox{FR-50} & \raggedright \mbox{NFR-3} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-6}); 2.1, Fig.~2 (as Browser Store) \tabularnewline
+\hline
+\raggedright Visit Store & \raggedright \mbox{FR-10}, \mbox{FR-41} & \raggedright \mbox{NFR-6} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-5}, \mbox{AD-6}); 2.1, Fig.~2 (as Browser Store); 2.2, Fig.~3 (as Browser Store) \tabularnewline
+\hline
+\raggedright Setup Screen & \raggedright \mbox{FR-1}, \mbox{FR-2}, \mbox{FR-3}, \mbox{FR-50} & \raggedright \mbox{NFR-3} & \raggedright 1.1, Fig.~1; 2.1, Fig.~2 (as Web UI) \tabularnewline
+\hline
+\raggedright Grocery Screen & \raggedright \mbox{FR-4}, \mbox{FR-5}, \mbox{FR-6}, \mbox{FR-7}, \mbox{FR-22}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-37}, \mbox{FR-38}, \mbox{FR-39}, \mbox{FR-46} & \raggedright \mbox{NFR-3} & \raggedright 1.1, Fig.~1; 2.1, Fig.~2 (as Web UI) \tabularnewline
+\hline
+\raggedright Generate Screen & \raggedright \mbox{FR-9}, \mbox{FR-25}, \mbox{FR-30}, \mbox{FR-31}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-40}, \mbox{FR-43}, \mbox{FR-47} & \raggedright \mbox{NFR-3} & \raggedright 1.1, Fig.~1; 2.1, Fig.~2 (as Web UI); 2.2, Fig.~3 (as Web UI) \tabularnewline
+\hline
+\raggedright Recipe Screen & \raggedright \mbox{FR-14}, \mbox{FR-15}, \mbox{FR-16}, \mbox{FR-17}, \mbox{FR-18}, \mbox{FR-19}, \mbox{FR-21}, \mbox{FR-34}, \mbox{FR-35}, \mbox{FR-49}, \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-4}, \mbox{AD-5}); 2.1, Fig.~2 (as Web UI); 2.2, Fig.~3 (as Web UI) \tabularnewline
+\hline
+\raggedright Grocery Service & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-6}, \mbox{FR-8}, \mbox{FR-22}, \mbox{FR-23}, \mbox{FR-30}, \mbox{FR-32}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-37}, \mbox{FR-40}, \mbox{FR-42}, \mbox{FR-46} & \raggedright -- & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-1}, \mbox{AD-2}); 2.1, Fig.~2; 2.2, Fig.~3 \tabularnewline
+\hline
+\raggedright Recipe Service & \raggedright \mbox{FR-10}, \mbox{FR-11}, \mbox{FR-12}, \mbox{FR-13}, \mbox{FR-14}, \mbox{FR-18}, \mbox{FR-19}, \mbox{FR-20}, \mbox{FR-21}, \mbox{FR-26}, \mbox{FR-27}, \mbox{FR-28}, \mbox{FR-29}, \mbox{FR-30}, \mbox{FR-31}, \mbox{FR-34}, \mbox{FR-35}, \mbox{FR-40}, \mbox{FR-44}, \mbox{FR-45}, \mbox{FR-47}, \mbox{FR-48}, \mbox{FR-49} & \raggedright \mbox{NFR-1}, \mbox{NFR-2}, \mbox{NFR-3}, \mbox{NFR-5} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-1}, \mbox{AD-2}, \mbox{AD-4}); 2.1, Fig.~2; 2.2, Fig.~3 \tabularnewline
+\hline
+\raggedright Image Service & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-7} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-4}, \mbox{AD-5}); 2.1, Fig.~2 \tabularnewline
+\hline
+\raggedright Ingredient List & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-11}, \mbox{FR-23}, \mbox{FR-46} & \raggedright \mbox{NFR-3} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-2}); 2.1, Fig.~2; 2.2, Fig.~3 \tabularnewline
+\hline
+\raggedright Language Model Gateway & \raggedright \mbox{FR-27}, \mbox{FR-34}, \mbox{FR-45}, \mbox{FR-49} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-5} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-3}, \mbox{AD-4}); 2.1, Fig.~2; 2.2, Fig.~3 \tabularnewline
+\hline
+\raggedright Image Model Gateway & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6}, \mbox{NFR-7} & \raggedright 1.1, Fig.~1; 1.2 (\mbox{AD-4}); 2.1, Fig.~2 \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\newpage
+\paragraph{Requirements.} Every requirement of the SRD and change list~1.1 is listed with the components of Section~1.1 that implement it. Every component answers to at least one requirement, and every requirement except the deleted one has at least one component, so neither adds an open question.
+
+\begin{center}\small
+\begin{tabular}{|p{1.4cm}|p{12.6cm}|}
+\hline
+\textbf{Req.} & \textbf{Components that implement it (Section 1.1)} \tabularnewline
+\hline
+\mbox{FR-1} & \raggedright Setup Screen \tabularnewline
+\hline
+\mbox{FR-2} & \raggedright Setup Screen, Grocery Service, Ingredient List \tabularnewline
+\hline
+\mbox{FR-3} & \raggedright Setup Screen \tabularnewline
+\hline
+\mbox{FR-4} & \raggedright Grocery Screen \tabularnewline
+\hline
+\mbox{FR-5} & \raggedright Grocery Screen, Grocery Service, Ingredient List \tabularnewline
+\hline
+\mbox{FR-6} & \raggedright Grocery Screen, Grocery Service \tabularnewline
+\hline
+\mbox{FR-7} & \raggedright Grocery Screen \tabularnewline
+\hline
+\mbox{FR-8} & \raggedright Grocery Service \tabularnewline
+\hline
+\mbox{FR-9} & \raggedright Generate Screen \tabularnewline
+\hline
+\mbox{FR-10} & \raggedright Visit Store, Recipe Service \tabularnewline
+\hline
+\mbox{FR-11} & \raggedright Recipe Service, Ingredient List \tabularnewline
+\hline
+\mbox{FR-12} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-13} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-14} & \raggedright Recipe Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-15} & \raggedright Recipe Screen \tabularnewline
+\hline
+\mbox{FR-16} & \raggedright Recipe Screen \tabularnewline
+\hline
+\mbox{FR-17} & \raggedright Recipe Screen \tabularnewline
+\hline
+\mbox{FR-18} & \raggedright Recipe Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-19} & \raggedright Recipe Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-20} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-21} & \raggedright Recipe Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-22} & \raggedright Grocery Screen, Grocery Service \tabularnewline
+\hline
+\mbox{FR-23} & \raggedright Grocery Service, Ingredient List \tabularnewline
+\hline
+\mbox{FR-24} & \raggedright \emph{deleted by change list 1.1} \tabularnewline
+\hline
+\mbox{FR-25} & \raggedright Generate Screen \tabularnewline
+\hline
+\mbox{FR-26} & \raggedright Recipe Service \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\newpage
+\begin{center}\small
+\begin{tabular}{|p{1.4cm}|p{12.6cm}|}
+\hline
+\textbf{Req.} & \textbf{Components that implement it (Section 1.1)} \tabularnewline
+\hline
+\mbox{FR-27} & \raggedright Recipe Service, Language Model Gateway \tabularnewline
+\hline
+\mbox{FR-28} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-29} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-30} & \raggedright Generate Screen, Grocery Service, Recipe Service \tabularnewline
+\hline
+\mbox{FR-31} & \raggedright Generate Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-32} & \raggedright Grocery Service \tabularnewline
+\hline
+\mbox{FR-33} & \raggedright Grocery Screen, Generate Screen, Grocery Service \tabularnewline
+\hline
+\mbox{FR-34} & \raggedright Recipe Screen, Recipe Service, Language Model Gateway \tabularnewline
+\hline
+\mbox{FR-35} & \raggedright Recipe Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-36} & \raggedright Grocery Screen, Generate Screen, Grocery Service \tabularnewline
+\hline
+\mbox{FR-37} & \raggedright Grocery Screen, Grocery Service \tabularnewline
+\hline
+\mbox{FR-38} & \raggedright Grocery Screen \tabularnewline
+\hline
+\mbox{FR-39} & \raggedright Grocery Screen \tabularnewline
+\hline
+\mbox{FR-40} & \raggedright Generate Screen, Grocery Service, Recipe Service \tabularnewline
+\hline
+\mbox{FR-41} & \raggedright Visit Store \tabularnewline
+\hline
+\mbox{FR-42} & \raggedright Grocery Service \tabularnewline
+\hline
+\mbox{FR-43} & \raggedright Generate Screen \tabularnewline
+\hline
+\mbox{FR-44} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-45} & \raggedright Recipe Service, Language Model Gateway \tabularnewline
+\hline
+\mbox{FR-46} & \raggedright Grocery Screen, Grocery Service, Ingredient List \tabularnewline
+\hline
+\mbox{FR-47} & \raggedright Generate Screen, Recipe Service \tabularnewline
+\hline
+\mbox{FR-48} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{FR-49} & \raggedright Recipe Screen, Recipe Service, Language Model Gateway \tabularnewline
+\hline
+\mbox{FR-50} & \raggedright Device Store, Setup Screen \tabularnewline
+\hline
+\mbox{FR-51} & \raggedright Recipe Screen, Image Service, Image Model Gateway \tabularnewline
+\hline
+\mbox{FR-52} & \raggedright Recipe Screen, Image Service, Image Model Gateway \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\begin{center}\small
+\begin{tabular}{|p{1.4cm}|p{12.6cm}|}
+\hline
+\textbf{Req.} & \textbf{Components that implement it (Section 1.1)} \tabularnewline
+\hline
+\mbox{NFR-1} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{NFR-2} & \raggedright Recipe Service \tabularnewline
+\hline
+\mbox{NFR-3} & \raggedright Device Store, Setup Screen, Grocery Screen, Generate Screen, Recipe Screen, Recipe Service, Image Service, Ingredient List, Language Model Gateway, Image Model Gateway \tabularnewline
+\hline
+\mbox{NFR-4} & \raggedright Recipe Screen, Language Model Gateway, Image Model Gateway \tabularnewline
+\hline
+\mbox{NFR-5} & \raggedright Recipe Service, Language Model Gateway \tabularnewline
+\hline
+\mbox{NFR-6} & \raggedright Visit Store, Recipe Screen, Image Model Gateway \tabularnewline
+\hline
+\mbox{NFR-7} & \raggedright Image Service, Image Model Gateway \tabularnewline
+\hline
+\end{tabular}
+\end{center}
+
+\section*{Open questions}
+\phantomsection
+\addcontentsline{toc}{section}{Open questions}
+
+\begin{description}
+  \item[SDD-1] Which layers run on the user's device and which on the computer that runs Leftover? \emph{Answered in Section 1.1, Physical split:} the presentation layer, with the Device Store and the Visit Store, runs in the user's browser; the application and data layers run on the computer that runs Leftover.
+  \item[SDD-2] When does a model count as ``not available''? FR-34 and FR-52 set no waiting time, while NFR-5 and NFR-7 limit the response time to 30 and 60 seconds. \emph{Answered in Section 1.2, AD-4:} after 25 seconds for the Language Model [ASSUMPTION], so the checks and the round trip still fit into NFR-5, and after 60 seconds for the Image Model [ASSUMPTION].
+  \item[SDD-3] Does the conversion of FR-45 travel in the same request as the candidate recipes, or in extra requests? Extra requests add to the time of NFR-5 and to the volume of OQ-3. \emph{Answered in Section 1.2, AD-3:} the conversion travels in the same request as the candidates.
+  \item[SDD-4] When the user clicks the same recipe card again, does Leftover show the kept image or generate a new one? FR-51 does not say. \emph{Answered in Section 1.2, AD-5:} a second click shows the kept image; after a failed request, a new click requests the image again.
+  \item[SDD-5] The Visit Store is now on the server. How does the server know that a visit has ended, which NFR-6 tests by closing the page or window, and when does it delete the data of that visit? \emph{Answered in Sections 1.1 and 1.2, AD-6:} the Visit Store is in the browser's session storage, which is cleared when the tab or window closes; the server keeps no data of a visit.
+  \item[SDD-6] Are the kitchen basics of FR-2 entries of the ingredient list? The Recipe Service compares the returned ingredients with the list, so a basic such as salt needs a list name in German and English, or a rule of its own. \emph{Answered in Section 1.2, AD-2:} the eight basics are entries of the Ingredient List, marked as basics, each with a German and an English name.
+  \item[SDD-7] Do the images of a visit fit into the browser's session storage? Browsers usually allow only a few megabytes per website [ASSUMPTION], and one generated image may need a large part of that. If an image does not fit, does the Recipe Screen show it without keeping it, so that a second click requests it again? \emph{Answered in Section 1.2, AD-5:} the Recipe Screen keeps generated images only in the memory of the page, not in the Visit Store; they are gone when the tab closes or the page reloads, and a later click requests the image again.
+  \item[SDD-8] Does the Image Model write a file when it is called through its API, and if so, who deletes it? The Image Model Gateway has to leave no image file on the computer that runs Leftover (\mbox{NFR-6}).
+  \item[SDD-9] Section~2.2 lists \mbox{FR-28} in the row [else] of its table, where the Web UI shows the best three (message 26). The Recipe Screen in Section~1.1 and the Web UI in Section~2.1 do not trace \mbox{FR-28}; only the Recipe Service does, which keeps the best three (message 22). Does \mbox{FR-28} belong to that row, or should the Recipe Screen trace it? \emph{Answered in Section 2.2:} \mbox{FR-28} is removed from the row [else]; it stays with the Recipe Service at message 22.
+\end{description}
+
+\end{document}
