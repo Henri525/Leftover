@@ -40,8 +40,9 @@ class Language(str, Enum):  # FR-47/48
 
 class Grocery(BaseModel):
     name: str = Field(min_length=1, max_length=50)
-    quantity: float = Field(gt=0)  # FR-8, FR-32
-    unit: Unit  # FR-42
+    # FR-8/32/42 require quantity and unit. Optional until the frontend has the fields.
+    quantity: float | None = Field(default=None, gt=0)
+    unit: Unit | None = None
     flagged: bool = False  # FR-7
 
 
@@ -62,6 +63,7 @@ class Ingredient(BaseModel):
 class Recipe(BaseModel):
     id: int
     title: str
+    servings: int
     ingredients: list[Ingredient]  # FR-15
     steps: list[str]  # FR-16
     appliances: list[Appliance]  # FR-17

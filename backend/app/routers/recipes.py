@@ -1,17 +1,37 @@
 """POST /api/generate: returns up to three valid recipes."""
 
+import logging
+
 from fastapi import APIRouter
 
 from app.models import GenerateRequest, GenerateResponse
+from app.services import spoonacular
+from app.services.filters import MAX_RECIPES, select_recipes
 
 router = APIRouter(tags=["recipes"])
+log = logging.getLogger(__name__)
+
+NOT_AVAILABLE = "Recipes are not available right now. Please try again in a moment."  # FR-34
+NO_RECIPE = "No valid recipe found for these ingredients."  # FR-35
+FEWER = "Only {n} recipe(s) can be made with exactly what you have."  # FR-19
 
 
 @router.post("/generate", response_model=GenerateResponse)
 async def generate(request: GenerateRequest) -> GenerateResponse:
-    # TODO:
-    # 1. services.spoonacular.find_candidates()      recipe API
-    # 2. services.filters.select_recipes()           FR-11/12/13/20/21/26/28/29
-    # On API outage or unreadable answer: short notice   FR-34/49, NFR-4
     # Later (open): typo/synonym/German names FR-23/24/46, German recipes FR-47
-    return GenerateResponse(recipes=[], message="Not implemented yet.")
+    try:
+        candidates = await spoonacular.find_candidates(
+            [g.name for g in request.groceries],
+            [b.value for b in request.basics],
+        )
+    except spoonacular.SpoonacularError as error:
+        log.warning("Spoonacular request failed: %s", error)
+        return GenerateResponse(recipes=[], message=NOT_AVAILABLE)
+
+    recipes = select_recipes(candidates, request)
+
+    if not recipes:
+        return GenerateResponse(recipes=[], message=NO_RECIPE)
+    if len(recipes) < MAX_RECIPES:
+        return GenerateResponse(recipes=recipes, message=FEWER.format(n=len(recipes)))
+    return GenerateResponse(recipes=recipes)

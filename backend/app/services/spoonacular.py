@@ -1,24 +1,164 @@
 """Client for the Spoonacular recipe API.
 
-Planned calls:
-- GET /recipes/findByIngredients?ingredients=...&ranking=2&ignorePantry=true
-- GET /recipes/informationBulk?ids=...  (ingredients, servings, steps, equipment, image)
+Two GET requests per search:
+1. /recipes/findByIngredients  -> recipe ids + which of our ingredients they use / miss
+2. /recipes/informationBulk    -> ingredients with amounts, servings, steps, equipment, image
+
+The key is sent in the x-api-key header so it never shows up in URLs or logs.
 """
+
+import re
+from dataclasses import dataclass, field
+
+import httpx
+
+from app.config import settings
+from app.models import Ingredient
+from app.services.names import names_match
 
 BASE_URL = "https://api.spoonacular.com"
 
-# Spoonacular equipment names -> our six appliances (FR-3, FR-12)
-EQUIPMENT_MAP: dict[str, str] = {
-    "stove": "stove",
-    "oven": "oven",
-    "microwave": "microwave",
-    "frying pan": "pan",
-    "pan": "pan",
-    "pot": "pot",
-    "sauce pan": "pot",
-    "blender": "blender",
-}
+# How many recipes to ask for. findByIngredients costs about 1 point + 0.01 per result,
+# informationBulk about 1 point per recipe, so we only fetch details for MAX_DETAILS recipes.
+SEARCH_NUMBER = 20
+MAX_DETAILS = 10
+
+# Spoonacular equipment name -> our appliance (FR-3, FR-12). Checked in this order,
+# matched as whole words. Equipment not listed here (bowl, knife, whisk ...) is ignored.
+EQUIPMENT_RULES: list[tuple[str, str]] = [
+    ("microwave", "microwave"),
+    ("dutch oven", "pot"),
+    ("oven", "oven"),
+    ("baking", "oven"),  # baking sheet, baking pan, baking dish
+    ("loaf pan", "oven"),
+    ("muffin", "oven"),
+    ("casserole", "oven"),
+    ("blender", "blender"),
+    ("sauce pan", "pot"),
+    ("saucepan", "pot"),
+    ("pot", "pot"),
+    ("frying pan", "pan"),
+    ("skillet", "pan"),
+    ("wok", "pan"),
+    ("griddle", "pan"),
+    ("pan", "pan"),
+    ("stove", "stove"),
+]
 
 
-async def find_candidates(ingredients: list[str]) -> list[dict]:
-    raise NotImplementedError
+class SpoonacularError(Exception):
+    """Spoonacular could not be reached, refused the request or answered with something unusable."""
+
+
+@dataclass
+class Candidate:
+    id: int
+    title: str
+    servings: int
+    image: str | None = None
+    used: list[str] = field(default_factory=list)  # our ingredients the recipe uses
+    missed: list[str] = field(default_factory=list)  # ingredients we do not have
+    ingredients: list[Ingredient] = field(default_factory=list)  # metric amounts
+    steps: list[str] = field(default_factory=list)
+    appliances: set[str] = field(default_factory=set)
+
+
+def map_equipment(name: str) -> str | None:
+    name = name.lower()
+    for keyword, appliance in EQUIPMENT_RULES:
+        if re.search(rf"\b{re.escape(keyword)}\b", name):
+            return appliance
+    return None
+
+
+async def _get(client: httpx.AsyncClient, path: str, params: dict) -> list[dict]:
+    if not settings.spoonacular_api_key:
+        raise SpoonacularError("SPOONACULAR_API_KEY is not set")
+    try:
+        response = await client.get(
+            f"{BASE_URL}{path}",
+            params=params,
+            headers={"x-api-key": settings.spoonacular_api_key},
+        )
+        response.raise_for_status()  # 401 wrong key, 402 daily quota used up
+        data = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise SpoonacularError(str(error)) from error
+    if not isinstance(data, list):
+        raise SpoonacularError(f"unexpected answer from {path}")
+    return data
+
+
+async def find_by_ingredients(client: httpx.AsyncClient, ingredients: list[str]) -> list[dict]:
+    return await _get(
+        client,
+        "/recipes/findByIngredients",
+        {
+            "ingredients": ",".join(ingredients),
+            "number": SEARCH_NUMBER,
+            "ranking": 2,  # minimize missing ingredients first
+            "ignorePantry": "true",  # don't count water, salt, flour ... as missing
+        },
+    )
+
+
+async def information_bulk(client: httpx.AsyncClient, ids: list[int]) -> list[dict]:
+    return await _get(
+        client,
+        "/recipes/informationBulk",
+        {"ids": ",".join(str(i) for i in ids), "includeNutrition": "false"},
+    )
+
+
+def parse_search_item(item: dict) -> Candidate:
+    return Candidate(
+        id=item["id"],
+        title=item.get("title", ""),
+        servings=1,
+        image=item.get("image"),
+        used=[i.get("name", "") for i in item.get("usedIngredients", [])],
+        missed=[i.get("name", "") for i in item.get("missedIngredients", [])],
+    )
+
+
+def add_details(candidate: Candidate, info: dict) -> Candidate:
+    candidate.servings = info.get("servings") or 1
+    candidate.image = info.get("image") or candidate.image
+
+    for ingredient in info.get("extendedIngredients", []):
+        metric = ingredient.get("measures", {}).get("metric", {})
+        candidate.ingredients.append(
+            Ingredient(
+                name=ingredient.get("nameClean") or ingredient.get("name", ""),
+                amount=metric.get("amount", ingredient.get("amount", 0)) or 0,
+                unit=metric.get("unitShort", ingredient.get("unit", "")) or "",
+            )
+        )
+
+    for block in info.get("analyzedInstructions", []):
+        for step in block.get("steps", []):
+            candidate.steps.append(step.get("step", ""))
+            for equipment in step.get("equipment", []):
+                appliance = map_equipment(equipment.get("name", ""))
+                if appliance:
+                    candidate.appliances.add(appliance)
+    return candidate
+
+
+async def find_candidates(ingredients: list[str], basics: list[str]) -> list[Candidate]:
+    """Search, keep recipes that only miss our basics, then load their details."""
+    async with httpx.AsyncClient(timeout=settings.request_timeout_s) as client:
+        found = [parse_search_item(item) for item in await find_by_ingredients(client, ingredients)]
+
+        # FR-11: only recipes whose missing ingredients are all selected basics
+        found = [c for c in found if all(any(names_match(m, b) for b in basics) for m in c.missed)][
+            :MAX_DETAILS
+        ]
+        if not found:
+            return []
+
+        details = {
+            info.get("id"): info for info in await information_bulk(client, [c.id for c in found])
+        }
+
+    return [add_details(c, details[c.id]) for c in found if c.id in details]
