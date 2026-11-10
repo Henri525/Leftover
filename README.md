@@ -22,8 +22,8 @@ backend/
     main.py        FastAPI app: /api/* routes + serves frontend/
     config.py      settings from environment variables
     models.py      request/response schemas (SRD FR-2, FR-3, FR-22, ...)
-    routers/       API endpoints: /api/generate, /api/image
-    services/      spoonacular.py, ollama_client.py, filters.py, units.py
+    routers/       API endpoint: /api/generate
+    services/      spoonacular.py, filters.py, units.py
   tests/           pytest tests
 docs/              SRD (pdf, docx)
 ```
@@ -37,6 +37,6 @@ uv sync
 uv run uvicorn app.main:app --reload --env-file ../.env
 ```
 
-Open http://localhost:8000. Ollama must be running (`ollama serve`), or use `docker compose up`.
+Open http://localhost:8000. Alternatively run everything with `docker compose up`.
 
 Tests: `cd backend && uv run pytest`
