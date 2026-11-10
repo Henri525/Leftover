@@ -7,6 +7,71 @@ const emptyState = document.querySelector("#empty-state");
 const count = document.querySelector("#ingredient-count");
 const feedback = document.querySelector("#feedback");
 const findRecipesButton = document.querySelector("#find-recipes");
+const heroTitle = document.querySelector("#hero-title");
+
+const DEFAULT_TITLE = "Cook with what you already have.";
+const TITLE_LIMIT = 4;
+let tapedBefore = new Set();
+
+// The headline lists what is in the fridge. "Use first" items come first
+// and are shown as masking tape.
+function updateHeadline() {
+  if (ingredients.length === 0) {
+    heroTitle.textContent = DEFAULT_TITLE;
+    heroTitle.classList.remove("is-long");
+    tapedBefore = new Set();
+    return;
+  }
+
+  const sorted = [...ingredients].sort((a, b) => b.priority - a.priority);
+  const shown = sorted.slice(0, TITLE_LIMIT);
+  const rest = sorted.length - shown.length;
+
+  const parts = shown.map((ingredient) => ({
+    text: ingredient.name,
+    taped: ingredient.priority
+  }));
+  if (rest > 0) {
+    parts.push({ text: `${rest} more`, taped: false });
+  }
+
+  heroTitle.replaceChildren(document.createTextNode("Cook with "));
+
+  // Each item stays on one line together with the punctuation after it.
+  parts.forEach((part, index) => {
+    const isLast = index === parts.length - 1;
+    const before = parts.length - 2;
+
+    if (index > 0) {
+      heroTitle.append(document.createTextNode(isLast ? " and " : " "));
+    }
+
+    const item = document.createElement("span");
+    item.className = "title-item";
+
+    if (part.taped) {
+      const tape = document.createElement("span");
+      tape.className = "tape-word";
+      if (!tapedBefore.has(part.text)) tape.classList.add("is-new");
+      tape.textContent = part.text;
+      item.append(tape);
+    } else {
+      item.append(document.createTextNode(part.text));
+    }
+
+    if (isLast) {
+      item.append(document.createTextNode("."));
+    } else if (index < before) {
+      item.append(document.createTextNode(","));
+    }
+
+    heroTitle.append(item);
+  });
+
+  const length = parts.reduce((sum, part) => sum + part.text.length, 10);
+  heroTitle.classList.toggle("is-long", length > 34);
+  tapedBefore = new Set(parts.filter((part) => part.taped).map((part) => part.text));
+}
 
 function normalize(value) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -18,6 +83,7 @@ function renderIngredients() {
   count.textContent =
     `${ingredients.length} ${ingredients.length === 1 ? "item" : "items"}`;
   emptyState.hidden = ingredients.length > 0;
+  updateHeadline();
 
   ingredients.forEach((ingredient, index) => {
     const chip = document.createElement("li");
