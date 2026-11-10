@@ -15,11 +15,12 @@ function normalize(value) {
 function renderIngredients() {
   list.replaceChildren();
 
-  count.textContent = `${ingredients.length} added`;
+  count.textContent =
+    `${ingredients.length} ${ingredients.length === 1 ? "item" : "items"}`;
   emptyState.hidden = ingredients.length > 0;
 
   ingredients.forEach((ingredient, index) => {
-    const chip = document.createElement("div");
+    const chip = document.createElement("li");
     chip.className = "ingredient-chip";
 
     if (ingredient.priority) {
@@ -29,12 +30,18 @@ function renderIngredients() {
     const nameButton = document.createElement("button");
     nameButton.type = "button";
     nameButton.className = "ingredient-name";
-    nameButton.textContent =
-      `${ingredient.priority ? "● " : ""}${ingredient.name}`;
+    nameButton.textContent = ingredient.name;
+
+    if (ingredient.priority) {
+      const tag = document.createElement("span");
+      tag.className = "use-first-tag";
+      tag.textContent = "Use first";
+      nameButton.append(tag);
+    }
 
     nameButton.setAttribute(
       "aria-label",
-      `Use ${ingredient.name} first`
+      `${ingredient.name}, use first`
     );
 
     nameButton.setAttribute(
@@ -42,14 +49,14 @@ function renderIngredients() {
       String(ingredient.priority)
     );
 
-    nameButton.title = "Click to toggle priority";
+    nameButton.title = "Mark or unmark as use first";
 
     nameButton.addEventListener("click", () => {
       ingredient.priority = !ingredient.priority;
 
       feedback.textContent = ingredient.priority
-        ? `${ingredient.name} marked as a priority.`
-        : `Priority removed for ${ingredient.name}.`;
+        ? `${ingredient.name} marked as use first.`
+        : `${ingredient.name} is no longer marked as use first.`;
 
       renderIngredients();
 
@@ -87,7 +94,7 @@ form.addEventListener("submit", (event) => {
   const name = input.value.trim().replace(/\s+/g, " ");
 
   if (!name) {
-    feedback.textContent = "Please enter an ingredient.";
+    feedback.textContent = "Type an ingredient, then press Add.";
     input.focus();
     return;
   }
@@ -97,7 +104,7 @@ form.addEventListener("submit", (event) => {
   );
 
   if (alreadyAdded) {
-    feedback.textContent = "That ingredient is already on your list.";
+    feedback.textContent = `${name} is already on your list.`;
     input.focus();
     return;
   }
@@ -110,7 +117,7 @@ form.addEventListener("submit", (event) => {
   input.value = "";
   renderIngredients();
 
-  feedback.textContent = `${name} added to your fridge.`;
+  feedback.textContent = `${name} added.`;
   input.focus();
 });
 
@@ -169,12 +176,24 @@ function renderRecipes(recipes) {
     }
 
     const body = element("div", "recipe-body");
+
+    if (recipe.flagged_count) {
+      body.append(element(
+        "span",
+        "recipe-tag",
+        `Uses ${recipe.flagged_count} use-first ${recipe.flagged_count === 1 ? "item" : "items"}`
+      ));
+    }
+
     body.append(element("h3", "recipe-title", recipe.title));
 
-    const meta = [`${recipe.servings} serving${recipe.servings > 1 ? "s" : ""}`];
-    if (recipe.appliances.length) meta.push(recipe.appliances.join(", "));
-    if (recipe.flagged_count) meta.push(`uses ${recipe.flagged_count} priority item(s)`);
-    body.append(element("p", "recipe-meta", meta.join(" · ")));
+    const meta = element("ul", "recipe-meta");
+    meta.append(element("li", "", `Serves ${recipe.servings}`));
+    if (recipe.appliances.length) {
+      const appliances = recipe.appliances.join(", ");
+      meta.append(element("li", "", appliances[0].toUpperCase() + appliances.slice(1)));
+    }
+    body.append(meta);
 
     body.append(element("h4", "recipe-subtitle", "Ingredients"));
     const ingredientList = element("ul", "recipe-ingredients");
@@ -201,13 +220,13 @@ function renderRecipes(recipes) {
 
 findRecipesButton.addEventListener("click", async () => {
   if (ingredients.length === 0) {
-    feedback.textContent = "Add an ingredient first to get started.";
+    feedback.textContent = "Add at least one ingredient to find recipes.";
     input.focus();
     return;
   }
 
   findRecipesButton.disabled = true;
-  feedback.textContent = "Looking for recipes…";
+  feedback.textContent = "Finding recipes…";
 
   try {
     const response = await fetch("/api/generate", {
@@ -231,7 +250,7 @@ findRecipesButton.addEventListener("click", async () => {
     console.error(error);
     renderRecipes([]);
     feedback.textContent =
-      "Recipes are not available right now. Please try again in a moment.";
+      "Recipes can’t be loaded right now. Try again in a minute.";
   } finally {
     findRecipesButton.disabled = false;
   }

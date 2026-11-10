@@ -3,272 +3,119 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-  <meta name="theme-color" content="#244b3b">
+  <meta name="theme-color" content="#457a00">
   <meta name="description"
-        content="Turn the ingredients you already have into your next good meal.">
+        content="List what is in your fridge, mark what needs using up, and get three recipes you can cook with it.">
 
-  <title>Leftover — Good food. Less waste.</title>
+  <title>Leftover – cook with what you already have</title>
 
+  <link rel="preload" href="./assets/fonts/FamiljenGrotesk-Variable.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <script src="./script.js" defer></script>
 </head>
 
 <body>
-  <header class="site-header">
-    <div class="container navigation">
-      <a href="#" class="brand" aria-label="Leftover home">
-        <img src="./assets/logo.jpg" alt="Leftover" class="logo">
-      </a>
+  <a class="skip-link" href="#ingredient-input">Skip to the ingredient list</a>
 
-      <nav aria-label="Main navigation">
-        <a href="#how-it-works" class="navigation-link">How it works</a>
-        <a href="#kitchen" class="navigation-button">
-          Open my fridge <span aria-hidden="true">↗</span>
-        </a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./" class="brand">
+        <img src="./assets/logo.jpg" alt="Leftover" class="logo" width="876" height="221">
+      </a>
+      <nav aria-label="Main">
+        <a href="#how-it-works" class="nav-link">How it works</a>
       </nav>
     </div>
   </header>
 
   <main>
-    <section class="hero container">
-      <div class="hero-content">
-        <p class="eyebrow">
-          <span class="status-dot" aria-hidden="true"></span>
-          Less waste. More possibilities.
+    <section class="hero container" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 id="hero-title">Cook with what you already have.</h1>
+        <p class="lead">
+          List what is in your fridge, mark what needs using up,
+          and get three recipes you can cook without going shopping.
         </p>
-
-        <h1>
-          Your fridge.<br>
-          Your next<br>
-          <em>great meal.</em>
-        </h1>
-
-        <p class="hero-description">
-          Good food starts with what you already have.
-          Tell us what’s in your fridge, flag what needs using,
-          and make room for something delicious.
-        </p>
-
-        <div class="hero-highlights" aria-label="Why Leftover helps">
-          <article class="highlight-card">
-            <span class="highlight-icon" aria-hidden="true">💸</span>
-            <div>
-              <h3>Save money</h3>
-              <p>Use what you already bought before it goes to waste.</p>
-            </div>
-          </article>
-
-          <article class="highlight-card">
-            <span class="highlight-icon" aria-hidden="true">🌱</span>
-            <div>
-              <h3>Waste less</h3>
-              <p>Give forgotten ingredients a second chance.</p>
-            </div>
-          </article>
-        </div>
-
-        <a href="#kitchen" class="primary-button">
-          Let’s see what’s inside
-          <span aria-hidden="true">↗</span>
-        </a>
-
-        <p class="hero-note">A little inspiration. A little less waste.</p>
       </div>
 
-      <div class="hero-visual" aria-hidden="true">
-        <div class="visual-circle"></div>
-
-        <div class="fridge">
-          <div class="fridge-heading">
-            <span>THE GOOD STUFF</span>
-            <span class="fridge-indicator"></span>
-          </div>
-
-          <div class="fridge-shelf">
-            <span>🥦</span>
-            <span>🥕</span>
-            <span>🍅</span>
-          </div>
-
-          <div class="fridge-shelf">
-            <span>🧀</span>
-            <span>🥚</span>
-            <span>🥬</span>
-          </div>
-
-          <div class="fridge-drawer">
-            <span>🍋</span>
-            <span>🥒</span>
-          </div>
-        </div>
-
-        <div class="floating-note note-top">
-          <span class="note-icon">🍅</span>
-          <div>
-            Still good. Still delicious.
-            <small>Give it a second chance.</small>
-          </div>
-        </div>
-
-        <div class="floating-note note-bottom">
-          <span class="note-icon">✦</span>
-          <div>
-            A fridge full of possibilities.
-            <small>Start with what you have.</small>
-          </div>
-        </div>
-
-        <span class="visual-caption">GOOD FOOD. LESS WASTE.</span>
-      </div>
-    </section>
-
-    <section class="value-strip container" aria-label="Key benefits">
-      <article>
-        <strong>3 quick steps</strong>
-        <span>Add, prioritize, and cook with confidence.</span>
-      </article>
-      <article>
-        <strong>Student friendly</strong>
-        <span>Simple tools for everyday low-effort cooking.</span>
-      </article>
-      <article>
-        <strong>Built for leftovers</strong>
-        <span>Great meals from what is already in your fridge.</span>
-      </article>
-    </section>
-
-    <section id="kitchen" class="kitchen-section container">
-      <div class="kitchen-card">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Your kitchen, reimagined</p>
-            <h2>What’s in your fridge?</h2>
-            <p class="section-description">
-              Add your ingredients. Start with the things you’d like to use up.
-            </p>
-          </div>
-
-          <span class="section-tag">01 / Fridge check</span>
-        </div>
-
+      <div id="kitchen" class="fridge-panel">
         <form id="ingredient-form" class="ingredient-form">
-          <label for="ingredient-input" class="sr-only">
-            Ingredient name
-          </label>
-
-          <input
-            id="ingredient-input"
-            name="ingredient"
-            type="text"
-            placeholder="e.g. tomatoes, spinach or eggs"
-            maxlength="50"
-            autocomplete="off"
-            required
-          >
-
-          <button type="submit" class="add-button">
-            Add <span aria-hidden="true">+</span>
-          </button>
+          <label for="ingredient-input" class="panel-title">What’s in your fridge?</label>
+          <div class="input-row">
+            <input
+              id="ingredient-input"
+              name="ingredient"
+              type="text"
+              placeholder="e.g. eggs, spinach, rice"
+              maxlength="50"
+              autocomplete="off"
+              required
+            >
+            <button type="submit" class="button button-secondary">Add</button>
+          </div>
         </form>
 
         <div class="ingredient-area">
           <div class="ingredient-area-heading">
             <span>Your ingredients</span>
-            <span id="ingredient-count">0 added</span>
+            <span id="ingredient-count">0 items</span>
           </div>
 
-          <div id="ingredient-list" class="ingredient-list"></div>
+          <ul id="ingredient-list" class="ingredient-list" aria-label="Your ingredients"></ul>
 
-          <div id="empty-state" class="empty-state">
-            <span class="empty-state-icon" aria-hidden="true">＋</span>
-            <p>A good meal starts with one ingredient.</p>
-            <span>Add something above to get started.</span>
-          </div>
+          <p id="empty-state" class="empty-state">
+            Nothing added yet. Start with the things that go off soonest.
+          </p>
         </div>
 
-        <div class="kitchen-footer">
+        <div class="panel-footer">
           <p class="priority-hint">
-            <span class="priority-dot" aria-hidden="true"></span>
-            Use it first? Click an ingredient to give it priority.
+            <span class="tape-sample" aria-hidden="true"></span>
+            <span>Tap an ingredient to mark it as <strong>use first</strong>.</span>
           </p>
 
-          <button id="find-recipes" class="primary-button" type="button">
-            Find my recipes
-            <span aria-hidden="true">↗</span>
+          <button id="find-recipes" class="button button-primary" type="button">
+            Find recipes
           </button>
         </div>
 
         <p id="feedback" class="feedback" role="status"></p>
       </div>
-
-      <div id="results" class="results" hidden>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Made from your fridge</p>
-            <h2>Your recipes</h2>
-          </div>
-          <span class="section-tag">02 / Cook</span>
-        </div>
-
-        <div id="recipe-list" class="recipe-list"></div>
-
-        <p class="attribution">
-          Recipes and photos by
-          <a href="https://spoonacular.com/food-api" target="_blank" rel="noopener">Spoonacular</a>
-        </p>
-      </div>
     </section>
 
-    <section id="how-it-works" class="how-section container">
-      <div class="how-heading">
-        <p class="eyebrow">From fridge to fork</p>
-        <h2>A little less thinking.<br>A little more cooking.</h2>
-      </div>
-
-      <div class="steps">
-        <article class="step">
-          <span class="step-number">01</span>
-          <h3>Take a look inside.</h3>
-          <p>
-            Check your fridge and cupboards.
-            Add the ingredients you already have.
-          </p>
-        </article>
-
-        <article class="step">
-          <span class="step-number">02</span>
-          <h3>Put your leftovers first.</h3>
-          <p>
-            Flag anything that needs using soon.
-            Give those ingredients a place at the table.
-          </p>
-        </article>
-
-        <article class="step">
-          <span class="step-number">03</span>
-          <h3>Find your next meal.</h3>
-          <p>
-            The next step: recipe ideas built around
-            your ingredients, not another shopping list.
-          </p>
-          <span class="coming-soon">Recipe matching coming soon</span>
-        </article>
-      </div>
+    <section id="results" class="results container" aria-labelledby="results-title" hidden>
+      <h2 id="results-title">Recipes for you</h2>
+      <div id="recipe-list" class="recipe-list"></div>
     </section>
 
-    <section class="closing-section container">
-      <div class="closing-card">
-        <span class="closing-symbol" aria-hidden="true">✳</span>
-        <p>There’s something good<br>in what you’ve already got.</p>
-        <span>MAKE THE MOST OF IT.</span>
-      </div>
+    <section id="how-it-works" class="how container" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol class="how-steps">
+        <li>
+          <h3>Add what you have</h3>
+          <p>Type in the groceries in your fridge and cupboard, one at a time.</p>
+        </li>
+        <li>
+          <h3>Mark what needs using up</h3>
+          <p>Tap anything that goes off soon. Recipes with those come first.</p>
+        </li>
+        <li>
+          <h3>Pick one of three recipes</h3>
+          <p>Each one uses only what you have, with amounts and steps.</p>
+        </li>
+      </ol>
     </section>
   </main>
 
-  <footer class="site-footer container">
-    <p>Leftover. <span>Good food. Less waste.</span></p>
-    <p>Made for everyday kitchens.</p>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <img src="./assets/logo.jpg" alt="Leftover" class="footer-logo" width="876" height="221">
+      <p>
+        Recipes and photos by
+        <a href="https://spoonacular.com/food-api" target="_blank" rel="noopener">Spoonacular</a>.
+        A university project.
+      </p>
+    </div>
   </footer>
 </body>
 </html>
