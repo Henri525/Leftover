@@ -27,3 +27,8 @@ def names_match(a: str, b: str) -> bool:
         return False
     shorter, longer = sorted((words_a, words_b), key=len)
     return shorter <= longer
+
+
+def same_name(a: str, b: str) -> bool:
+    """True if both names are the same apart from plural forms and word order."""
+    return bool(_words(a)) and _words(a) == _words(b)

@@ -10,7 +10,9 @@ How it works:
 
 3: Press generate
 
-4: Get three recipes, ranked by how much of your fridge the clear
+4: Get up to three recipes, ranked by how much of your fridge they clear
+
+Every recipe uses only what is on your list. Pantry basics (salt, pepper, sugar, oil, flour, butter, vinegar, water and dried spices) are assumed.
 
 ## Project structure
 
@@ -23,7 +25,8 @@ backend/
     config.py      settings from environment variables
     models.py      request/response schemas (SRD FR-2, FR-3, FR-22, ...)
     routers/       API endpoint: /api/generate
-    services/      spoonacular.py, filters.py, units.py
+    services/      spoonacular.py (API client), pantry.py (assumed basics),
+                   filters.py (the rules), recipe_service.py, names.py, units.py
   tests/           pytest tests
 docs/              SRD (pdf, docx)
 ```

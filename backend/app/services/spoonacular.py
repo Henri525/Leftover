@@ -13,15 +13,14 @@ from dataclasses import dataclass, field
 import httpx
 
 from app.config import settings
-from app.models import Ingredient
-from app.services.names import names_match
+from app.services.pantry import is_pantry
 
 BASE_URL = "https://api.spoonacular.com"
 
 # How many recipes to ask for. findByIngredients costs about 1 point + 0.01 per result,
 # informationBulk about 1 point per recipe, so we only fetch details for MAX_DETAILS recipes.
-SEARCH_NUMBER = 20
-MAX_DETAILS = 10
+SEARCH_NUMBER = 50
+MAX_DETAILS = 8
 
 # Spoonacular equipment name -> our appliance (FR-3, FR-12). Checked in this order,
 # matched as whole words. Equipment not listed here (bowl, knife, whisk ...) is ignored.
@@ -51,16 +50,28 @@ class SpoonacularError(Exception):
 
 
 @dataclass
+class RecipeIngredient:
+    id: int | None
+    name: str
+    amount: float  # metric
+    unit: str
+    aisle: str = ""
+
+
+@dataclass
 class Candidate:
     id: int
     title: str
     servings: int
     image: str | None = None
-    used: list[str] = field(default_factory=list)  # our ingredients the recipe uses
-    missed: list[str] = field(default_factory=list)  # ingredients we do not have
-    ingredients: list[Ingredient] = field(default_factory=list)  # metric amounts
+    used: list[str] = field(default_factory=list)  # our groceries the recipe uses (their names)
+    used_ids: set[int] = field(default_factory=set)
+    missed: list[RecipeIngredient] = field(default_factory=list)  # what we do not have
+    ingredients: list[RecipeIngredient] = field(default_factory=list)  # the full list
     steps: list[str] = field(default_factory=list)
     appliances: set[str] = field(default_factory=set)
+    ready_in_minutes: int | None = None
+    source_url: str | None = None
 
 
 def map_equipment(name: str) -> str | None:
@@ -97,7 +108,9 @@ async def find_by_ingredients(client: httpx.AsyncClient, ingredients: list[str])
             "ingredients": ",".join(ingredients),
             "number": SEARCH_NUMBER,
             "ranking": 2,  # minimize missing ingredients first
-            "ignorePantry": "true",  # don't count water, salt, flour ... as missing
+            # We decide ourselves what counts as a pantry basic (services/pantry.py),
+            # so Spoonacular must report every missing ingredient.
+            "ignorePantry": "false",
         },
     )
 
@@ -111,33 +124,50 @@ async def information_bulk(client: httpx.AsyncClient, ids: list[int]) -> list[di
 
 
 def parse_search_item(item: dict) -> Candidate:
+    used = item.get("usedIngredients", [])
     return Candidate(
         id=item["id"],
         title=item.get("title", ""),
         servings=1,
         image=item.get("image"),
-        used=[i.get("name", "") for i in item.get("usedIngredients", [])],
-        missed=[i.get("name", "") for i in item.get("missedIngredients", [])],
+        used=[i.get("name", "") for i in used],
+        used_ids={i["id"] for i in used if i.get("id") is not None},
+        missed=[
+            RecipeIngredient(
+                id=i.get("id"),
+                name=i.get("name", ""),
+                amount=i.get("amount", 0) or 0,
+                unit=i.get("unit", "") or "",
+                aisle=i.get("aisle", "") or "",
+            )
+            for i in item.get("missedIngredients", [])
+        ],
     )
 
 
 def add_details(candidate: Candidate, info: dict) -> Candidate:
     candidate.servings = info.get("servings") or 1
     candidate.image = info.get("image") or candidate.image
+    candidate.ready_in_minutes = info.get("readyInMinutes") or None
+    candidate.source_url = info.get("sourceUrl") or info.get("spoonacularSourceUrl") or None
 
     for ingredient in info.get("extendedIngredients", []):
-        metric = ingredient.get("measures", {}).get("metric", {})
+        metric = (ingredient.get("measures") or {}).get("metric") or {}
         candidate.ingredients.append(
-            Ingredient(
+            RecipeIngredient(
+                id=ingredient.get("id"),
                 name=ingredient.get("nameClean") or ingredient.get("name", ""),
                 amount=metric.get("amount", ingredient.get("amount", 0)) or 0,
                 unit=metric.get("unitShort", ingredient.get("unit", "")) or "",
+                aisle=ingredient.get("aisle", "") or "",
             )
         )
 
     for block in info.get("analyzedInstructions", []):
         for step in block.get("steps", []):
-            candidate.steps.append(step.get("step", ""))
+            text = (step.get("step") or "").strip()
+            if text:
+                candidate.steps.append(text)
             for equipment in step.get("equipment", []):
                 appliance = map_equipment(equipment.get("name", ""))
                 if appliance:
@@ -145,15 +175,19 @@ def add_details(candidate: Candidate, info: dict) -> Candidate:
     return candidate
 
 
-async def find_candidates(ingredients: list[str], basics: list[str]) -> list[Candidate]:
-    """Search, keep recipes that only miss our basics, then load their details."""
-    async with httpx.AsyncClient(timeout=settings.request_timeout_s) as client:
-        found = [parse_search_item(item) for item in await find_by_ingredients(client, ingredients)]
+def misses_only_pantry(candidate: Candidate) -> bool:
+    """Cheap first check on the search result, before we spend quota on details."""
+    return all(is_pantry(m.name, m.aisle) for m in candidate.missed)
 
-        # FR-11: only recipes whose missing ingredients are all selected basics
-        found = [c for c in found if all(any(names_match(m, b) for b in basics) for m in c.missed)][
-            :MAX_DETAILS
-        ]
+
+async def find_candidates(groceries: list[str]) -> list[Candidate]:
+    """Search, keep recipes that only miss pantry basics, then load their details.
+
+    The result is not final: services/filters.py checks every recipe again in full.
+    """
+    async with httpx.AsyncClient(timeout=settings.request_timeout_s) as client:
+        found = [parse_search_item(item) for item in await find_by_ingredients(client, groceries)]
+        found = [c for c in found if c.used and misses_only_pantry(c)][:MAX_DETAILS]
         if not found:
             return []
 

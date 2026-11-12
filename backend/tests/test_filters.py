@@ -1,69 +1,115 @@
-from app.models import GenerateRequest, Ingredient
-from app.services.filters import select_recipes
-from app.services.spoonacular import Candidate
+"""The rules of the SRD, tested end to end on Spoonacular-shaped data."""
 
-ALL_APPLIANCES = ["stove", "oven", "microwave", "pan", "pot", "blender"]
+from app.models import GenerateRequest
+from app.services.filters import select_recipes, uses_only_available
+from app.services.names import names_match
+from app.services.recipe_service import NO_FLAGGED_RECIPE, NO_RECIPE, build_response
+from tests import fake_spoonacular as fake
 
 
-def candidate(id, used, appliances=(), ingredients=(), servings=1):
-    return Candidate(
-        id=id,
-        title=f"Recipe {id}",
-        servings=servings,
-        used=list(used),
-        ingredients=[Ingredient(name=n, amount=a, unit=u) for n, a, u in ingredients],
-        appliances=set(appliances),
+def request(*groceries, flagged=(), **kwargs):
+    return GenerateRequest(
+        groceries=[{"name": g, "flagged": g in flagged} for g in groceries], **kwargs
     )
 
 
-def request(groceries, appliances=ALL_APPLIANCES, servings=1):
-    return GenerateRequest(groceries=groceries, appliances=appliances, servings=servings)
+def generate(*groceries, flagged=(), **kwargs):
+    req = request(*groceries, flagged=flagged, **kwargs)
+    return build_response(fake.candidates_for(list(groceries)), req)
 
 
-def test_drops_recipe_needing_unselected_appliance():  # FR-12
-    req = request([{"name": "egg"}], appliances=["pan"])
-    result = select_recipes([candidate(1, ["egg"], {"oven"}), candidate(2, ["egg"], {"pan"})], req)
-    assert [r.id for r in result] == [2]
+def titles(response):
+    return [r.title for r in response.recipes]
 
 
-def test_drops_recipe_without_flagged_grocery():  # FR-13
-    req = request([{"name": "egg"}, {"name": "spinach", "flagged": True}])
-    result = select_recipes([candidate(1, ["eggs"]), candidate(2, ["egg", "spinach"])], req)
-    assert [r.id for r in result] == [2]
+def test_never_more_than_three_recipes():  # FR-14
+    response = generate("eggs", "spinach", "rice", "tomatoes", "cheese")
+    assert len(response.recipes) == 3
+    assert response.message is None
 
 
-def test_without_flags_all_recipes_stay():  # FR-13 does not apply
-    req = request([{"name": "egg"}])
-    assert len(select_recipes([candidate(1, ["egg"]), candidate(2, ["egg"])], req)) == 2
+def test_every_ingredient_is_on_the_list_or_a_pantry_basic():  # FR-11
+    groceries = ["eggs", "spinach", "rice", "tomatoes", "cheese"]
+    response = generate(*groceries)
+    for recipe in response.recipes:
+        for ingredient in recipe.ingredients:
+            on_list = any(names_match(g, ingredient.name) for g in groceries)
+            assert on_list != ingredient.pantry, (recipe.title, ingredient.name)
 
 
-def test_sorts_by_flagged_count_and_keeps_three():  # FR-21, FR-28
-    req = request(
-        [{"name": "egg", "flagged": True}, {"name": "tomato", "flagged": True}, {"name": "rice"}]
+def test_recipes_with_a_missing_grocery_are_dropped():  # FR-11
+    all_titles = titles(generate("eggs", "rice"))
+    assert "Egg Fried Rice" not in all_titles  # needs soy sauce
+    assert all_titles == ["Rice Bowl with Fried Egg"]
+
+
+def test_missing_grocery_becomes_available_when_added():
+    assert "Egg Fried Rice" in titles(generate("eggs", "rice", "soy sauce"))
+
+
+def test_fresh_herbs_are_not_assumed():  # only dried spices are pantry
+    assert titles(generate("tomatoes")) == []
+    assert "Tomato Basil Salad" in titles(generate("tomatoes", "fresh basil"))
+
+
+def test_details_are_checked_again_even_if_the_search_looked_fine():  # NFR-1
+    candidate = fake.candidates_for(["eggs", "rice"])[0]
+    assert uses_only_available(candidate)
+    extra = candidate.ingredients[0].__class__(id=999, name="bacon", amount=2, unit="slices")
+    candidate.ingredients.append(extra)
+    assert not uses_only_available(candidate)
+    assert select_recipes([candidate], request("eggs", "rice")) == []
+
+
+def test_recipe_without_steps_is_dropped():  # FR-16
+    candidate = fake.candidates_for(["eggs", "rice"])[0]
+    candidate.steps = []
+    assert select_recipes([candidate], request("eggs", "rice")) == []
+
+
+def test_flagged_groceries_come_first_and_must_be_used():  # FR-13, FR-21
+    response = generate("eggs", "spinach", "rice", "tomatoes", "cheese", flagged=("spinach",))
+    assert response.recipes
+    assert all("spinach" in r.uses_flagged for r in response.recipes)
+    counts = [r.flagged_count for r in response.recipes]
+    assert counts == sorted(counts, reverse=True)
+
+
+def test_message_when_flag_is_the_reason():  # FR-13 + FR-35
+    response = generate("eggs", "rice", "spinach", flagged=("spinach",))
+    assert response.recipes == []
+    assert response.message == NO_FLAGGED_RECIPE
+
+
+def test_message_when_nothing_works():  # FR-35
+    response = generate("rice")
+    assert response.recipes == []
+    assert response.message == NO_RECIPE
+
+
+def test_message_when_fewer_than_three():  # FR-19
+    response = generate("eggs", "rice")
+    assert len(response.recipes) == 1
+    assert response.message == "One recipe works with exactly what you have."
+
+
+def test_only_selected_appliances():  # FR-12
+    groceries = ("eggs", "spinach", "rice", "tomatoes", "cheese")
+    with_pan_only = generate(*groceries, appliances=["pan"])
+    assert with_pan_only.recipes
+    assert all(set(r.appliances) <= {"pan"} for r in with_pan_only.recipes)
+    assert generate(*groceries, appliances=[]).recipes == []
+
+
+def test_amounts_are_scaled_to_the_servings():  # FR-26
+    response = generate("eggs", "rice", servings=3)
+    rice = next(i for i in response.recipes[0].ingredients if i.name == "rice")
+    assert response.recipes[0].servings == 3
+    assert rice.amount == 270  # 90 g for one serving
+
+
+def test_not_more_than_the_entered_quantity():  # FR-20
+    req = GenerateRequest(
+        groceries=[{"name": "rice", "quantity": 50, "unit": "g"}, {"name": "eggs"}]
     )
-    candidates = [
-        candidate(1, ["egg"]),
-        candidate(2, ["eggs", "tomatoes"]),
-        candidate(3, ["tomato"]),
-        candidate(4, ["egg", "tomato", "rice"]),
-    ]
-    result = select_recipes(candidates, req)
-    assert [r.id for r in result][:2] in ([2, 4], [4, 2])
-    assert len(result) == 3
-    assert result[0].flagged_count == 2
-
-
-def test_drops_recipe_needing_more_than_entered_for_servings():  # FR-20, FR-26
-    req = request([{"name": "rice", "quantity": 0.3, "unit": "kg"}], servings=2)
-    small = candidate(1, ["rice"], ingredients=[("rice", 100, "g")])  # 200 g for 2 servings
-    big = candidate(2, ["rice"], ingredients=[("rice", 200, "g")])  # 400 g for 2 servings
-    assert [r.id for r in select_recipes([small, big], req)] == [1]
-
-
-def test_scales_amounts_to_chosen_servings():
-    req = request([{"name": "rice"}], servings=3)
-    result = select_recipes(
-        [candidate(1, ["rice"], ingredients=[("rice", 200, "g")], servings=2)], req
-    )
-    assert result[0].ingredients[0].amount == 300
-    assert result[0].servings == 3
+    assert build_response(fake.candidates_for(["rice", "eggs"]), req).recipes == []
