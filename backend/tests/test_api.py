@@ -66,17 +66,44 @@ def test_no_detail_request_when_nothing_fits():
     assert not bulk.called
 
 
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [(402, "limit is used up"), (401, "rejected"), (500, "did not answer")],
+)
 @respx.mock
-def test_notice_when_spoonacular_fails():  # FR-34, NFR-4
-    respx.get(SEARCH).mock(return_value=httpx.Response(402))
+def test_notice_when_spoonacular_fails(status, words):  # FR-34, NFR-4
+    respx.get(SEARCH).mock(return_value=httpx.Response(status))
 
-    response = post("eggs")
+    answer = post("eggs").json()
 
-    assert response.status_code == 200
-    assert response.json() == {
-        "recipes": [],
-        "message": "Recipes can’t be loaded right now. Try again in a minute.",
-    }
+    assert answer["recipes"] == []
+    assert answer["failed"] is True
+    assert words in answer["message"]
+
+
+@respx.mock
+def test_notice_when_spoonacular_cannot_be_reached():
+    respx.get(SEARCH).mock(side_effect=httpx.ConnectError("no route"))
+
+    answer = post("eggs").json()
+
+    assert answer["failed"] is True
+    assert "did not answer" in answer["message"]
+
+
+def test_notice_when_the_key_is_missing(monkeypatch):
+    monkeypatch.setattr(spoonacular, "settings", Settings(spoonacular_api_key=""))
+
+    answer = post("eggs").json()
+
+    assert answer["failed"] is True
+    assert "no Spoonacular API key" in answer["message"]
+
+
+@respx.mock
+def test_no_match_is_not_a_failure():
+    respx.get(SEARCH).mock(side_effect=fake_search)
+    assert post("rice").json()["failed"] is False
 
 
 def test_request_without_groceries_is_refused():  # FR-30

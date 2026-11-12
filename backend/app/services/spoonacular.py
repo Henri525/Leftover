@@ -46,7 +46,18 @@ EQUIPMENT_RULES: list[tuple[str, str]] = [
 
 
 class SpoonacularError(Exception):
-    """Spoonacular could not be reached, refused the request or answered with something unusable."""
+    """Spoonacular could not be reached, refused the request or answered with something unusable.
+
+    `reason` is one of: "no_key", "bad_key", "quota", "unavailable".
+    """
+
+    def __init__(self, message: str, reason: str = "unavailable"):
+        super().__init__(message)
+        self.reason = reason
+
+
+# HTTP status of Spoonacular -> reason
+STATUS_REASONS = {401: "bad_key", 403: "bad_key", 402: "quota"}
 
 
 @dataclass
@@ -84,17 +95,23 @@ def map_equipment(name: str) -> str | None:
 
 async def _get(client: httpx.AsyncClient, path: str, params: dict) -> list[dict]:
     if not settings.spoonacular_api_key:
-        raise SpoonacularError("SPOONACULAR_API_KEY is not set")
+        raise SpoonacularError("SPOONACULAR_API_KEY is not set", "no_key")
     try:
         response = await client.get(
             f"{BASE_URL}{path}",
             params=params,
             headers={"x-api-key": settings.spoonacular_api_key},
         )
-        response.raise_for_status()  # 401 wrong key, 402 daily quota used up
+    except httpx.HTTPError as error:  # no connection, timeout
+        raise SpoonacularError(f"{path}: {type(error).__name__} {error}") from error
+
+    if response.status_code != 200:  # 401 wrong key, 402 daily quota used up
+        reason = STATUS_REASONS.get(response.status_code, "unavailable")
+        raise SpoonacularError(f"{path}: HTTP {response.status_code}", reason)
+    try:
         data = response.json()
-    except (httpx.HTTPError, ValueError) as error:
-        raise SpoonacularError(str(error)) from error
+    except ValueError as error:
+        raise SpoonacularError(f"{path}: answer is not JSON") from error
     if not isinstance(data, list):
         raise SpoonacularError(f"unexpected answer from {path}")
     return data

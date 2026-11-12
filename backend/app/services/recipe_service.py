@@ -4,7 +4,13 @@ from app.models import GenerateRequest, GenerateResponse
 from app.services.filters import select_recipes
 from app.services.spoonacular import Candidate
 
-NOT_AVAILABLE = "Recipes can’t be loaded right now. Try again in a minute."  # FR-34
+# FR-34: short notices when the recipe API cannot be used, by SpoonacularError.reason
+FAILURES = {
+    "unavailable": "The recipe service did not answer. Try again in a minute.",
+    "quota": "Today’s recipe limit is used up. Try again tomorrow.",
+    "no_key": "The server has no Spoonacular API key. Add it to the .env file and restart.",
+    "bad_key": "Spoonacular rejected the server’s API key. Check the key in the .env file.",
+}
 NO_RECIPE = "No recipe uses only these ingredients. Add one or two more and try again."  # FR-35
 NO_FLAGGED_RECIPE = (
     "No recipe uses the ingredients you marked as use first. "
@@ -14,6 +20,11 @@ FEWER = {
     1: "One recipe works with exactly what you have.",
     2: "Two recipes work with exactly what you have.",
 }  # FR-19
+
+
+def failure_response(reason: str) -> GenerateResponse:
+    message = FAILURES.get(reason, FAILURES["unavailable"])
+    return GenerateResponse(recipes=[], message=message, failed=True)
 
 
 def build_response(candidates: list[Candidate], request: GenerateRequest) -> GenerateResponse:

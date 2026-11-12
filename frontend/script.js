@@ -405,7 +405,9 @@ async function findRecipes() {
     const data = await response.json();
     if (!Array.isArray(data.recipes)) throw new Error("Unreadable answer");
 
-    if (data.recipes.length === 0) {
+    if (data.failed) {
+      renderNotice("Recipes can’t be loaded right now.", data.message || "Try again in a minute.");
+    } else if (data.recipes.length === 0) {
       renderNotice("Nothing fits yet.", data.message || "Add one or two more ingredients and try again.");
     } else {
       renderRecipes(data.recipes, data.message);
