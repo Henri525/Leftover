@@ -7,12 +7,15 @@ groceries or a pantry basic. When in doubt the recipe is dropped.
 import logging
 
 from app.models import GenerateRequest, Ingredient, Recipe
-from app.services.names import names_match, same_name
+from app.services.names import names_match, same_name, step_mentions
 from app.services.pantry import is_pantry
 from app.services.spoonacular import Candidate, RecipeIngredient
 from app.services.units import TO_BASE, to_base
 
 MAX_RECIPES = 3  # FR-14
+
+# Things a step may mention that the cook makes on the way, not groceries.
+MADE_ON_THE_WAY = {"batter", "crust", "dough", "filling", "mixture"}
 log = logging.getLogger(__name__)
 
 
@@ -32,11 +35,33 @@ def not_available(candidate: Candidate) -> list[str]:
     ]
 
 
+def unlisted_in_steps(candidate: Candidate) -> list[str]:
+    """Ingredients the steps mention that are not in the recipe's own ingredient list.
+
+    Catches recipes whose list is incomplete (a frosting, a topping, "cake mix").
+    The list itself is checked by not_available(), so "is on the list" is enough here.
+    """
+    listed_ids = {i.id for i in candidate.ingredients if i.id is not None}
+    unlisted = []
+    for mentioned in candidate.step_ingredients:
+        name = mentioned.name.strip().lower()
+        if (
+            not name
+            or name in MADE_ON_THE_WAY
+            or (mentioned.id is not None and mentioned.id in listed_ids)
+            or any(step_mentions(name, i.name) for i in candidate.ingredients)
+            or is_pantry(name)
+        ):
+            continue
+        unlisted.append(name)
+    return unlisted
+
+
 def uses_only_available(candidate: Candidate) -> bool:
     """FR-11: every ingredient is a grocery of the user or a pantry basic."""
     if not candidate.ingredients:
         return False  # no ingredient list, nothing we could verify
-    return not not_available(candidate)
+    return not not_available(candidate) and not unlisted_in_steps(candidate)
 
 
 def _drop_reason(candidate: Candidate, request: GenerateRequest) -> str | None:
@@ -49,6 +74,8 @@ def _drop_reason(candidate: Candidate, request: GenerateRequest) -> str | None:
         return "has no ingredient list"
     if missing := not_available(candidate):  # FR-11
         return f"also needs {', '.join(sorted(set(missing)))}"
+    if unlisted := unlisted_in_steps(candidate):  # FR-11, incomplete ingredient list
+        return f"steps also mention {', '.join(sorted(set(unlisted)))}"
     if allowed is not None and not candidate.appliances <= allowed:  # FR-12
         return f"needs {', '.join(sorted(candidate.appliances - allowed))}"
     if _too_much(candidate, request):  # FR-20/26
@@ -117,7 +144,7 @@ def select_recipes(candidates: list[Candidate], request: GenerateRequest) -> lis
     """
     any_flagged = any(g.flagged for g in request.groceries)
 
-    valid: list[Recipe] = []
+    valid: list[tuple[Recipe, Candidate]] = []
     seen: set[int] = set()
     for candidate in candidates:
         if candidate.id in seen:
@@ -133,7 +160,17 @@ def select_recipes(candidates: list[Candidate], request: GenerateRequest) -> lis
         if any_flagged and recipe.flagged_count == 0:  # FR-13
             log.info("Dropped '%s': uses no use-first grocery", candidate.title)
             continue
-        valid.append(recipe)
+        valid.append((recipe, candidate))
 
-    valid.sort(key=lambda r: (r.flagged_count, len(r.uses)), reverse=True)  # stable
-    return valid[:MAX_RECIPES]
+    # Flagged groceries first, then more groceries used up; among equals the recipes
+    # whose steps we could cross-check, then Spoonacular's quality score.
+    valid.sort(
+        key=lambda pair: (
+            pair[0].flagged_count,
+            len(pair[0].uses),
+            pair[1].analysed,
+            pair[1].score,
+        ),
+        reverse=True,
+    )
+    return [recipe for recipe, _ in valid[:MAX_RECIPES]]

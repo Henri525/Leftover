@@ -1,7 +1,7 @@
 """The rules of the SRD, tested end to end on Spoonacular-shaped data."""
 
 from app.models import GenerateRequest
-from app.services.filters import select_recipes, uses_only_available
+from app.services.filters import select_recipes, unlisted_in_steps, uses_only_available
 from app.services.names import names_match
 from app.services.recipe_service import NO_FLAGGED_RECIPE, NO_RECIPE, build_response
 from tests import fake_spoonacular as fake
@@ -60,6 +60,19 @@ def test_details_are_checked_again_even_if_the_search_looked_fine():  # NFR-1
     candidate.ingredients.append(extra)
     assert not uses_only_available(candidate)
     assert select_recipes([candidate], request("eggs", "rice")) == []
+
+
+def test_recipe_with_incomplete_ingredient_list_is_dropped():  # FR-11, NFR-1
+    # The cupcakes list only eggs, milk, oil and vanilla, but the steps
+    # also mention cake mix, a chocolate egg and frosting.
+    assert titles(generate("eggs", "milk")) == ["Baked Custard"]
+
+
+def test_steps_may_mention_listed_ingredients_basics_and_the_mixture():
+    custard = next(c for c in fake.candidates_for(["eggs", "milk"]) if c.id == 111)
+    assert unlisted_in_steps(custard) == []
+    cupcakes = next(c for c in fake.candidates_for(["eggs", "milk"]) if c.id == 110)
+    assert unlisted_in_steps(cupcakes) == ["cake mix", "chocolate egg", "frosting"]
 
 
 def test_recipe_without_steps_is_dropped():  # FR-16

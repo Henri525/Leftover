@@ -31,6 +31,9 @@ OLIVE_OIL = (4053, "olive oil", OIL)
 VEGETABLE_OIL = (4513, "vegetable oil", OIL)
 BALSAMIC = (2069, "balsamic vinegar", OIL)
 WATER = (14412, "water", "Beverages")
+MILK = (1077, "milk", DAIRY)
+SUGAR = (19335, "sugar", "Baking")
+VANILLA = (2050, "vanilla extract", "Baking")
 
 
 # What Spoonacular itself leaves out of "missing" with ignorePantry=true.
@@ -45,7 +48,8 @@ def recipe(id, title, servings, minutes, ingredients, steps):
         "servings": servings,
         "minutes": minutes,
         "ingredients": ingredients,  # [(ingredient, metric amount, unit)]
-        "steps": steps,  # [(text, [equipment names])]
+        # [(text, [equipment names])] or [(text, [equipment names], [ingredients mentioned])]
+        "steps": steps,
     }
 
 
@@ -215,6 +219,53 @@ BOOK = [
         ],
         [("Slice the tomatoes, tear over the basil and dress with oil and vinegar.", [])],
     ),
+    # Like many recipes on the web: the ingredient list is incomplete. Cake mix,
+    # frosting and the chocolate egg only show up in the steps.
+    recipe(
+        110,
+        "Frosted Cupcakes with a Hidden Chocolate Egg",
+        6,
+        35,
+        [(EGG, 4, ""), (MILK, 240, "ml"), (VEGETABLE_OIL, 80, "ml"), (VANILLA, 1, "tsp")],
+        [
+            (
+                "Beat the cake mix with milk, oil, vanilla and eggs.",
+                ["bowl"],
+                ["cake mix", "milk", "egg"],
+            ),
+            ("Bake in a muffin tin for 20 minutes.", ["oven", "muffin tin"], []),
+            (
+                "Push a chocolate egg into each cupcake and cover with frosting.",
+                [],
+                ["chocolate egg", "frosting"],
+            ),
+        ],
+    ),
+    recipe(
+        111,
+        "Baked Custard",
+        4,
+        45,
+        [
+            (EGG, 3, ""),
+            (MILK, 500, "ml"),
+            (SUGAR, 60, "g"),
+            (VANILLA, 1, "tsp"),
+            (NUTMEG, 1, "pinch"),
+        ],
+        [
+            (
+                "Whisk the eggs with sugar and vanilla, then stir in the warm milk.",
+                ["whisk"],
+                ["egg", "sugar", "vanilla", "milk"],
+            ),
+            (
+                "Pour the mixture into ramekins, dust with nutmeg and bake for 35 minutes.",
+                ["ramekin", "oven"],
+                ["mixture", "ground nutmeg"],
+            ),
+        ],
+    ),
 ]
 
 
@@ -276,8 +327,9 @@ def information_bulk(ids: list[int], book=BOOK) -> list[dict]:
                     }
                     for ingredient, amount, unit in r["ingredients"]
                 ],
+                "spoonacularScore": 40 + r["id"] % 7,
                 "instructions": "<ol>"
-                + "".join(f"<li>{text}</li>" for text, _ in r["steps"])
+                + "".join(f"<li>{step[0]}</li>" for step in r["steps"])
                 + "</ol>",
                 "analyzedInstructions": []
                 if text_only
@@ -286,10 +338,14 @@ def information_bulk(ids: list[int], book=BOOK) -> list[dict]:
                         "steps": [
                             {
                                 "number": n,
-                                "step": text,
-                                "equipment": [{"name": e} for e in equipment],
+                                "step": step[0],
+                                "equipment": [{"name": e} for e in step[1]],
+                                "ingredients": [
+                                    {"id": 90000 + k, "name": name}
+                                    for k, name in enumerate(step[2] if len(step) > 2 else [])
+                                ],
                             }
-                            for n, (text, equipment) in enumerate(r["steps"], start=1)
+                            for n, step in enumerate(r["steps"], start=1)
                         ]
                     }
                 ],
