@@ -956,6 +956,14 @@ button {
   color: var(--ink-2);
 }
 
+.notice .notice-hint {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: 15px;
+}
+
 /* ---------- Recipe sheet ---------- */
 
 .sheet {

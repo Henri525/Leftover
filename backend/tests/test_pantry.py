@@ -10,7 +10,8 @@ from app.services.pantry import is_pantry
         "sugar", "granulated sugar", "light brown sugar", "olive oil", "extra virgin olive oil",
         "vegetable oil", "all purpose flour", "unsalted butter", "white wine vinegar",
         "balsamic vinegar", "water", "cold water", "paprika", "ground cumin", "dried oregano",
-        "red pepper flakes", "bay leaves", "ground ginger",
+        "red pepper flakes", "bay leaves", "ground ginger", "baking powder", "baking soda",
+        "vanilla extract",
     ],
 )  # fmt: skip
 def test_basics_are_pantry(name):

@@ -15,7 +15,8 @@ def request(*groceries, flagged=(), **kwargs):
 
 def generate(*groceries, flagged=(), **kwargs):
     req = request(*groceries, flagged=flagged, **kwargs)
-    return build_response(fake.candidates_for(list(groceries)), req)
+    search = fake.search_for(list(groceries))
+    return build_response(search.candidates, req, search.blockers)
 
 
 def titles(response):
@@ -85,6 +86,8 @@ def test_message_when_nothing_works():  # FR-35
     response = generate("rice")
     assert response.recipes == []
     assert response.message == NO_RECIPE
+    assert response.also_need  # says what recipes that come close also need
+    assert "egg" in response.also_need
 
 
 def test_message_when_fewer_than_three():  # FR-19

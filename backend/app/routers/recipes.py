@@ -16,9 +16,11 @@ log = logging.getLogger(__name__)
 async def generate(request: GenerateRequest) -> GenerateResponse:
     # Open: typo/synonym/German names FR-23/24/46, German recipes FR-47
     try:
-        candidates = await spoonacular.find_candidates([g.name for g in request.groceries])
+        search = await spoonacular.find_candidates([g.name for g in request.groceries])
     except spoonacular.SpoonacularError as error:
         log.warning("Spoonacular request failed (%s): %s", error.reason, error)
         return failure_response(error.reason)
 
-    return build_response(candidates, request)
+    response = build_response(search.candidates, request, search.blockers)
+    log.info("Answer: %d recipe(s). %s", len(response.recipes), response.message or "")
+    return response

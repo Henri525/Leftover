@@ -27,8 +27,11 @@ def failure_response(reason: str) -> GenerateResponse:
     return GenerateResponse(recipes=[], message=message, failed=True)
 
 
-def build_response(candidates: list[Candidate], request: GenerateRequest) -> GenerateResponse:
+def build_response(
+    candidates: list[Candidate], request: GenerateRequest, blockers: list[str] | None = None
+) -> GenerateResponse:
     recipes = select_recipes(candidates, request)
+    also_need = list(blockers or [])
 
     if recipes:
         return GenerateResponse(recipes=recipes, message=FEWER.get(len(recipes)))
@@ -42,4 +45,4 @@ def build_response(candidates: list[Candidate], request: GenerateRequest) -> Gen
         )
         if select_recipes(candidates, unflagged):
             return GenerateResponse(recipes=[], message=NO_FLAGGED_RECIPE)
-    return GenerateResponse(recipes=[], message=NO_RECIPE)
+    return GenerateResponse(recipes=[], message=NO_RECIPE, also_need=also_need)

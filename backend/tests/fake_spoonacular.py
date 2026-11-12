@@ -33,6 +33,11 @@ BALSAMIC = (2069, "balsamic vinegar", OIL)
 WATER = (14412, "water", "Beverages")
 
 
+# What Spoonacular itself leaves out of "missing" with ignorePantry=true.
+# Deliberately not the same as our own list in services/pantry.py.
+THEIR_PANTRY = {"salt", "water", "flour", "sugar", "black pepper", "olive oil", "vegetable oil"}
+
+
 def recipe(id, title, servings, minutes, ingredients, steps):
     return {
         "id": id,
@@ -218,14 +223,16 @@ def _ingredient(ingredient, amount, unit):
     return {"id": id, "name": name, "aisle": aisle, "amount": amount, "unit": unit}
 
 
-def find_by_ingredients(groceries: list[str], number: int = 50, book=BOOK) -> list[dict]:
-    """GET /recipes/findByIngredients with ranking=2 and ignorePantry=false."""
+def find_by_ingredients(groceries: list[str], number: int = 100, book=BOOK) -> list[dict]:
+    """GET /recipes/findByIngredients with ranking=2 and ignorePantry=true."""
     results = []
     for r in book:
         used, missed = [], []
         for ingredient, amount, unit in r["ingredients"]:
-            has = any(names_match(g, ingredient[1]) for g in groceries)
-            (used if has else missed).append(_ingredient(ingredient, amount, unit))
+            if any(names_match(g, ingredient[1]) for g in groceries):
+                used.append(_ingredient(ingredient, amount, unit))
+            elif ingredient[1] not in THEIR_PANTRY:
+                missed.append(_ingredient(ingredient, amount, unit))
         if used:
             results.append(
                 {
@@ -248,6 +255,7 @@ def information_bulk(ids: list[int], book=BOOK) -> list[dict]:
     for r in book:
         if r["id"] not in ids:
             continue
+        text_only = r.get("text_only", False)  # instructions as one text, no analysed steps
         infos.append(
             {
                 "id": r["id"],
@@ -268,7 +276,12 @@ def information_bulk(ids: list[int], book=BOOK) -> list[dict]:
                     }
                     for ingredient, amount, unit in r["ingredients"]
                 ],
-                "analyzedInstructions": [
+                "instructions": "<ol>"
+                + "".join(f"<li>{text}</li>" for text, _ in r["steps"])
+                + "</ol>",
+                "analyzedInstructions": []
+                if text_only
+                else [
                     {
                         "steps": [
                             {
@@ -285,12 +298,16 @@ def information_bulk(ids: list[int], book=BOOK) -> list[dict]:
     return infos
 
 
-def candidates_for(groceries: list[str], book=BOOK):
+def search_for(groceries: list[str], book=BOOK):
     """What spoonacular.find_candidates() returns, without the network."""
     from app.services import spoonacular
 
     found = [spoonacular.parse_search_item(i) for i in find_by_ingredients(groceries, book=book)]
-    found = [c for c in found if c.used and spoonacular.misses_only_pantry(c)]
-    found = found[: spoonacular.MAX_DETAILS]
-    details = {i["id"]: i for i in information_bulk([c.id for c in found], book=book)}
-    return [spoonacular.add_details(c, details[c.id]) for c in found if c.id in details]
+    kept, blockers = spoonacular.split_search(found)
+    details = {i["id"]: i for i in information_bulk([c.id for c in kept], book=book)}
+    candidates = [spoonacular.add_details(c, details[c.id]) for c in kept if c.id in details]
+    return spoonacular.Search(candidates, blockers)
+
+
+def candidates_for(groceries: list[str], book=BOOK):
+    return search_for(groceries, book=book).candidates

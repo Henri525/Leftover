@@ -69,3 +69,4 @@ class GenerateResponse(BaseModel):
     recipes: list[Recipe]
     message: str | None = None  # FR-19, FR-34, FR-35
     failed: bool = False  # True: recipes could not be loaded (FR-34), not "nothing fits"
+    also_need: list[str] = []  # groceries that recipes just outside the list also need

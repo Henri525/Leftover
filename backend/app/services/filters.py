@@ -4,6 +4,8 @@ A recipe is only shown if every single ingredient is either one of the user's
 groceries or a pantry basic. When in doubt the recipe is dropped.
 """
 
+import logging
+
 from app.models import GenerateRequest, Ingredient, Recipe
 from app.services.names import names_match, same_name
 from app.services.pantry import is_pantry
@@ -11,6 +13,7 @@ from app.services.spoonacular import Candidate, RecipeIngredient
 from app.services.units import TO_BASE, to_base
 
 MAX_RECIPES = 3  # FR-14
+log = logging.getLogger(__name__)
 
 
 def _is_users(ingredient: RecipeIngredient, candidate: Candidate) -> bool:
@@ -20,14 +23,37 @@ def _is_users(ingredient: RecipeIngredient, candidate: Candidate) -> bool:
     return any(same_name(ingredient.name, used) for used in candidate.used)
 
 
+def not_available(candidate: Candidate) -> list[str]:
+    """Ingredients that are neither a grocery of the user nor a pantry basic."""
+    return [
+        i.name
+        for i in candidate.ingredients + candidate.missed
+        if not (_is_users(i, candidate) or is_pantry(i.name, i.aisle))
+    ]
+
+
 def uses_only_available(candidate: Candidate) -> bool:
     """FR-11: every ingredient is a grocery of the user or a pantry basic."""
     if not candidate.ingredients:
         return False  # no ingredient list, nothing we could verify
-    return all(
-        _is_users(i, candidate) or is_pantry(i.name, i.aisle)
-        for i in candidate.ingredients + candidate.missed
-    )
+    return not not_available(candidate)
+
+
+def _drop_reason(candidate: Candidate, request: GenerateRequest) -> str | None:
+    allowed = None if request.appliances is None else {a.value for a in request.appliances}
+    if not candidate.used:
+        return "uses nothing from the list"
+    if not candidate.steps:  # FR-16
+        return "has no steps"
+    if not candidate.ingredients:
+        return "has no ingredient list"
+    if missing := not_available(candidate):  # FR-11
+        return f"also needs {', '.join(sorted(set(missing)))}"
+    if allowed is not None and not candidate.appliances <= allowed:  # FR-12
+        return f"needs {', '.join(sorted(candidate.appliances - allowed))}"
+    if _too_much(candidate, request):  # FR-20/26
+        return "needs more than the entered quantity"
+    return None
 
 
 def _too_much(candidate: Candidate, request: GenerateRequest) -> bool:
@@ -89,7 +115,6 @@ def select_recipes(candidates: list[Candidate], request: GenerateRequest) -> lis
     flagged grocery, FR-16 has steps, FR-20/26 not more than entered, FR-29 basics unchecked,
     FR-21/28 flagged groceries first, then the recipes that use up the most groceries.
     """
-    allowed = None if request.appliances is None else {a.value for a in request.appliances}
     any_flagged = any(g.flagged for g in request.groceries)
 
     valid: list[Recipe] = []
@@ -99,20 +124,14 @@ def select_recipes(candidates: list[Candidate], request: GenerateRequest) -> lis
             continue
         seen.add(candidate.id)
 
-        if not candidate.steps:  # FR-16
-            continue
-        if not uses_only_available(candidate):  # FR-11
-            continue
-        if allowed is not None and not candidate.appliances <= allowed:  # FR-12
-            continue
-        if _too_much(candidate, request):  # FR-20/26
+        reason = _drop_reason(candidate, request)
+        if reason:
+            log.info("Dropped '%s': %s", candidate.title, reason)
             continue
 
-        uses = _used_groceries(candidate, request)
-        recipe = _to_recipe(candidate, request, uses)
-        if not candidate.used:
-            continue  # uses nothing from the list: not a leftover recipe
+        recipe = _to_recipe(candidate, request, _used_groceries(candidate, request))
         if any_flagged and recipe.flagged_count == 0:  # FR-13
+            log.info("Dropped '%s': uses no use-first grocery", candidate.title)
             continue
         valid.append(recipe)
 

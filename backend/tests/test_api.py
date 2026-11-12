@@ -52,7 +52,8 @@ def test_generate_returns_at_most_three_checked_recipes():
     sent = search.calls.last.request
     assert sent.headers["x-api-key"] == "test-key"
     assert "test-key" not in str(sent.url)
-    assert sent.url.params["ignorePantry"] == "false"
+    assert sent.url.params["ignorePantry"] == "true"
+    assert sent.url.params["number"] == "100"
 
 
 @respx.mock

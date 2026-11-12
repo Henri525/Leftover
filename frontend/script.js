@@ -290,10 +290,18 @@ function renderSkeletons() {
   results.hidden = false;
 }
 
-function renderNotice(title, text) {
+function listWords(words) {
+  if (words.length < 2) return words.join("");
+  return `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+}
+
+function renderNotice(title, text, alsoNeed = []) {
   recipeList.removeAttribute("aria-busy");
   const notice = el("div", "notice");
   notice.append(el("h3", "", title), el("p", "", text));
+  if (alsoNeed.length) {
+    notice.append(el("p", "notice-hint", `Recipes that come close also need ${listWords(alsoNeed)}.`));
+  }
   recipeList.replaceChildren(notice);
   resultsLead.textContent = "";
   results.hidden = false;
@@ -408,7 +416,11 @@ async function findRecipes() {
     if (data.failed) {
       renderNotice("Recipes can’t be loaded right now.", data.message || "Try again in a minute.");
     } else if (data.recipes.length === 0) {
-      renderNotice("Nothing fits yet.", data.message || "Add one or two more ingredients and try again.");
+      renderNotice(
+        "Nothing fits yet.",
+        data.message || "Add one or two more ingredients and try again.",
+        Array.isArray(data.also_need) ? data.also_need.slice(0, 3) : []
+      );
     } else {
       renderRecipes(data.recipes, data.message);
     }
