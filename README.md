@@ -87,8 +87,6 @@ Open http://localhost:8000.
   by its main ingredients. The page shows who took the photo and links to Pixabay. Searches
   are cached for 24 hours and photo links are only shown, never stored, as Pixabay requires.
   No two recipes on the page get the same photo.
-- **Pexels**: only for keys issued before autumn 2026 (`PEXELS_API_KEY=...`,
-  `IMAGE_SOURCE=pexels`); Pexels has paused new keys.
 
 Ollama's experimental image generation was removed in Ollama 0.32.6, so there are no
 generated pictures.
@@ -102,7 +100,7 @@ generated pictures.
 | `OLLAMA_TIMEOUT_S` | `300` | per model call |
 | `OLLAMA_NUM_CTX` | `8192` | context size; the chef prompt is long |
 | `OLLAMA_KEEP_ALIVE` | `30m` | how long the model stays loaded |
-| `IMAGE_SOURCE` | `pixabay` | or `pexels` |
+| `IMAGE_SOURCE` | `pixabay` |
 | `PIXABAY_API_KEY` / `PEXELS_API_KEY` | empty | without a key there are no photos |
 
 Tests: `cd backend && uv run pytest`
