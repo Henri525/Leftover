@@ -12,8 +12,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1d1f'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2386c232'/%3E%3C/svg%3E">
   <script>document.documentElement.classList.add("js");</script>
   <link rel="preload" href="./assets/fonts/Inter-Variable.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./style.css">
-  <script src="./script.js" defer></script>
+  <link rel="stylesheet" href="./style.css?v=6">
+  <script src="./script.js?v=6" defer></script>
 </head>
 
 <body>
@@ -44,6 +44,12 @@
       </div>
 
       <div id="kitchen" class="tool">
+        <div class="mode-tabs" role="radiogroup" aria-label="How do you want to start?">
+          <button type="button" role="radio" data-mode="ingredients" aria-checked="true">By ingredients</button>
+          <button type="button" role="radio" data-mode="describe" aria-checked="false">Describe it</button>
+        </div>
+
+        <div id="ingredients-panel">
         <form id="ingredient-form" class="add-form">
           <label for="ingredient-input" class="visually-hidden">Add an ingredient</label>
           <input
@@ -81,6 +87,70 @@
             <span>Tap an ingredient to mark it <strong>use first</strong>. Every recipe will include one.</span>
           </p>
         </div>
+        </div>
+
+        <div id="describe-panel" class="describe" hidden>
+          <label for="brief" class="describe-label">What would you like to cook?</label>
+          <textarea
+            id="brief"
+            rows="3"
+            maxlength="500"
+            placeholder="e.g. Finger food for a birthday party with 10 guests, something vegetarian"
+          ></textarea>
+          <p class="describe-hint">
+            Mention the occasion, how many people, flavours you like or ingredients you want to use.
+          </p>
+        </div>
+
+        <div class="source-row">
+          <span id="source-label" class="source-label">Recipes from</span>
+          <div class="source-switch" role="radiogroup" aria-labelledby="source-label">
+            <button type="button" role="radio" data-source="spoonacular" aria-checked="true">
+              <span class="source-name">Recipe database</span>
+              <span class="source-note">Real recipes with photos</span>
+            </button>
+            <button type="button" role="radio" data-source="ai" aria-checked="false">
+              <span class="source-name">Local AI</span>
+              <span class="source-note">Written for your list, takes longer</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="ai-options" class="ai-options" hidden>
+          <div class="option">
+            <span class="option-label" id="style-label">Recipe style</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="style-label" data-option="style">
+              <button type="button" role="radio" data-value="easy" aria-checked="true">Easy weeknight</button>
+              <button type="button" role="radio" data-value="gourmet" aria-checked="false">Gourmet</button>
+            </div>
+          </div>
+
+          <div class="option">
+            <span class="option-label" id="time-label">Cooking time</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="time-label" data-option="quick">
+              <button type="button" role="radio" data-value="false" aria-checked="true">Any duration</button>
+              <button type="button" role="radio" data-value="true" aria-checked="false">Under 30 min</button>
+            </div>
+          </div>
+
+          <div class="option option-wide">
+            <span class="option-label" id="diet-label">Dietary preferences</span>
+            <ul class="diet-list" aria-labelledby="diet-label">
+              <li><button type="button" class="diet-chip" data-diet="vegan" aria-pressed="false">Vegan</button></li>
+              <li><button type="button" class="diet-chip" data-diet="vegetarian" aria-pressed="false">Vegetarian</button></li>
+              <li><button type="button" class="diet-chip" data-diet="gluten-free" aria-pressed="false">Gluten-free</button></li>
+              <li><button type="button" class="diet-chip" data-diet="dairy-free" aria-pressed="false">Dairy-free</button></li>
+              <li><button type="button" class="diet-chip" data-diet="keto" aria-pressed="false">Keto</button></li>
+              <li><button type="button" class="diet-chip" data-diet="low-carb" aria-pressed="false">Low-carb</button></li>
+            </ul>
+          </div>
+
+          <div class="option">
+            <label class="option-label" for="max-calories">Max calories per serving</label>
+            <input id="max-calories" class="calorie-input" type="number" inputmode="numeric"
+                   min="100" max="3000" step="50" placeholder="Optional, e.g. 600">
+          </div>
+        </div>
 
         <div class="tool-footer">
           <div class="servings" role="group" aria-labelledby="servings-label">
@@ -112,6 +182,12 @@
         <h2 id="results-title" class="section-title">Recipes from your fridge.</h2>
         <p id="results-lead" class="section-lead"></p>
         <div id="recipe-list" class="recipe-grid"></div>
+        <p id="pexels-note" class="pexels-note" hidden>
+          <a href="https://www.pexels.com" target="_blank" rel="noopener">Photos provided by Pexels</a>
+        </p>
+        <div id="results-actions" class="results-actions" hidden>
+          <button id="try-another" type="button" class="button-secondary">Try another recipe</button>
+        </div>
       </div>
     </section>
 

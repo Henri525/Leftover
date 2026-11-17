@@ -23,8 +23,7 @@ BASICS = {
     "flour", "wheat flour",
     "butter",
     "vinegar", "wine vinegar", "red wine vinegar", "apple cider vinegar", "cider vinegar",
-    "balsamic vinegar",
-    "water",
+    "balsamic vinegar", "water",
     # baking basics that sit next to the flour
     "baking powder", "baking soda", "bicarbonate soda", "vanilla", "vanilla extract",
     # dried spices and seasonings

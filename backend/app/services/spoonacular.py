@@ -96,14 +96,9 @@ class Candidate:
     missed: list[RecipeIngredient] = field(default_factory=list)  # what we do not have
     ingredients: list[RecipeIngredient] = field(default_factory=list)  # the full list
     steps: list[str] = field(default_factory=list)
-    # Ingredients Spoonacular found mentioned in the steps. Recipes on the web often
-    # leave a frosting or topping out of the ingredient list but mention it here.
-    step_ingredients: list[RecipeIngredient] = field(default_factory=list)
-    analysed: bool = False  # steps came with per-step ingredients and equipment
     appliances: set[str] = field(default_factory=set)
     ready_in_minutes: int | None = None
     source_url: str | None = None
-    score: float = 0.0  # Spoonacular's own quality score, 0-100
 
 
 def map_equipment(name: str) -> str | None:
@@ -190,7 +185,6 @@ def add_details(candidate: Candidate, info: dict) -> Candidate:
     candidate.image = info.get("image") or candidate.image
     candidate.ready_in_minutes = info.get("readyInMinutes") or None
     candidate.source_url = info.get("sourceUrl") or info.get("spoonacularSourceUrl") or None
-    candidate.score = float(info.get("spoonacularScore") or 0)
 
     for ingredient in info.get("extendedIngredients", []):
         metric = (ingredient.get("measures") or {}).get("metric") or {}
@@ -209,21 +203,11 @@ def add_details(candidate: Candidate, info: dict) -> Candidate:
             text = (step.get("step") or "").strip()
             if text:
                 candidate.steps.append(text)
-            for mentioned in step.get("ingredients") or []:
-                candidate.step_ingredients.append(
-                    RecipeIngredient(
-                        id=mentioned.get("id"),
-                        name=mentioned.get("name", ""),
-                        amount=0,
-                        unit="",
-                    )
-                )
-            for equipment in step.get("equipment") or []:
+            for equipment in step.get("equipment", []):
                 appliance = map_equipment(equipment.get("name", ""))
                 if appliance:
                     candidate.appliances.add(appliance)
 
-    candidate.analysed = bool(candidate.steps)
     if not candidate.steps:  # many recipes only have the instructions as one text
         candidate.steps = steps_from_text(info.get("instructions") or "")
         candidate.appliances |= appliances_in_text(" ".join(candidate.steps))
