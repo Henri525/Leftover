@@ -1,0 +1,481 @@
+/* Leftover cooking animations
+   1. Intro when the page loads: vegetables fall into a pot, the lid closes, steam rises,
+      then the name and the slogan appear and everything fades out.
+   2. Cooking indicator while recipes are found or written: a spoon stirs a bubbling soup,
+      messages change and a progress bar fills.
+   Used through window.LeftoverAnimations (leftover-cooking.js). */
+
+/* ---------- Colours and type (defaults) ---------- */
+
+:root {
+  --lo-cream: #fbf7f0; /* background of the intro */
+  --lo-pot: #3a3f47; /* pot body and lid */
+  --lo-pot-dark: #2a2e34; /* rim and handles */
+  --lo-inside: #1f2226; /* inside of the pot */
+  --lo-gold: #d8a24a; /* spoon, lid knob */
+  --lo-soup-a: #f2b04a; /* soup, light */
+  --lo-soup-b: #e07a2e; /* soup, dark; progress bar; dot of the name */
+  --lo-text: #2b2b2b;
+  --lo-muted: #6f6a64;
+  --lo-steam: rgb(120 120 120 / 0.35);
+  --lo-glow-1: transparent;
+  --lo-glow-2: transparent;
+  --lo-glow-3: transparent;
+  --lo-font: system-ui, sans-serif;
+  --lo-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+/* ---------- Leftover theme: the page's own colours and type ---------- */
+
+:root {
+  --lo-cream: var(--page, #ffffff);
+  --lo-pot: var(--ink, #1d1d1f);
+  --lo-pot-dark: #000000;
+  --lo-inside: #2c2c2e;
+  --lo-gold: var(--amber, #ff9f0a);
+  --lo-soup-a: #86c232; /* the green of the logo dot */
+  --lo-soup-b: var(--leaf, #3d7a0a);
+  --lo-text: var(--ink, #1d1d1f);
+  --lo-muted: var(--ink-2, #6e6e73);
+  --lo-steam: rgb(110 110 115 / 0.32);
+  /* the same soft glows as behind the hero, so the intro feels like the page */
+  --lo-glow-1: #cfeaa4;
+  --lo-glow-2: #ffe2a6;
+  --lo-glow-3: #bfe6d0;
+  --lo-font: var(--font, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif);
+  --lo-ease: var(--ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+/* Covers the page from the first paint until the intro is mounted (set in <head>). */
+.lo-intro-pending body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--lo-cream);
+}
+
+.lo-intro-active,
+.lo-intro-active body {
+  overflow: hidden;
+}
+
+/* ---------- The pot (shared) ---------- */
+
+.lo-pot-svg {
+  display: block;
+  overflow: visible;
+}
+
+.lo-pot-svg .lo-body {
+  fill: var(--lo-pot);
+}
+
+.lo-pot-svg .lo-shine {
+  fill: rgb(255 255 255 / 0.07);
+}
+
+.lo-pot-svg .lo-rim,
+.lo-pot-svg .lo-handle {
+  fill: var(--lo-pot-dark);
+}
+
+.lo-pot-svg .lo-inside {
+  fill: var(--lo-inside);
+}
+
+.lo-pot-svg .lo-shadow {
+  fill: rgb(0 0 0 / 0.08);
+}
+
+.lo-pot-svg .lo-soup-a {
+  stop-color: var(--lo-soup-a);
+}
+
+.lo-pot-svg .lo-soup-b {
+  stop-color: var(--lo-soup-b);
+}
+
+.lo-pot-svg .lo-bubble {
+  fill: rgb(255 255 255 / 0.6);
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+}
+
+.lo-pot-svg .lo-steam path {
+  fill: none;
+  stroke: var(--lo-steam);
+  stroke-width: 5;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+.lo-pot-svg .lo-spoon {
+  transform-box: view-box;
+  transform-origin: 110px 96px;
+}
+
+.lo-pot-svg .lo-spoon line {
+  stroke: var(--lo-gold);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.lo-pot-svg .lo-lid {
+  fill: var(--lo-pot);
+}
+
+.lo-pot-svg .lo-lid .lo-knob {
+  fill: var(--lo-gold);
+}
+
+/* ---------- 1. Intro ---------- */
+
+.lo-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--lo-cream);
+  color: var(--lo-text);
+  font-family: var(--lo-font);
+  cursor: pointer;
+  transition: opacity 450ms var(--lo-ease);
+}
+
+/* the hero's glow, blurred, behind the pot */
+.lo-intro::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(900px, 140vw);
+  height: 520px;
+  transform: translate(-50%, -38%);
+  background:
+    radial-gradient(closest-side, var(--lo-glow-1), transparent) 8% 30% / 48% 64% no-repeat,
+    radial-gradient(closest-side, var(--lo-glow-2), transparent) 92% 22% / 46% 62% no-repeat,
+    radial-gradient(closest-side, var(--lo-glow-3), transparent) 52% 82% / 36% 52% no-repeat;
+  filter: blur(40px);
+  opacity: 0.8;
+}
+
+.lo-intro.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lo-intro-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+
+.lo-intro .lo-pot-svg {
+  width: min(220px, 56vw);
+  height: auto;
+}
+
+/* vegetables fall in one after another */
+.lo-intro .lo-veg {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: lo-fall 640ms cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+
+.lo-intro .lo-veg-2 {
+  animation-delay: 160ms;
+}
+
+.lo-intro .lo-veg-3 {
+  animation-delay: 320ms;
+}
+
+.lo-intro .lo-veg-4 {
+  animation-delay: 470ms;
+}
+
+@keyframes lo-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(-120px) rotate(-30deg);
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(0) rotate(40deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(14px) rotate(60deg) scale(0.4);
+  }
+}
+
+/* then the lid closes */
+.lo-intro .lo-lid {
+  transform-box: view-box;
+  transform-origin: 110px 90px;
+  opacity: 0;
+  animation: lo-lid 520ms var(--lo-ease) 860ms both;
+}
+
+@keyframes lo-lid {
+  0% {
+    opacity: 0;
+    transform: translateY(-60px) rotate(-8deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(3px) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0);
+  }
+}
+
+/* steam from under the lid */
+.lo-intro .lo-steam path {
+  animation: lo-steam 1200ms var(--lo-ease) 1250ms both;
+}
+
+.lo-intro .lo-steam path:nth-child(2) {
+  animation-delay: 1400ms;
+}
+
+.lo-intro .lo-steam path:nth-child(3) {
+  animation-delay: 1550ms;
+}
+
+.lo-intro .lo-spoon,
+.lo-intro .lo-bubble {
+  display: none;
+}
+
+.lo-brand {
+  display: grid;
+  gap: 6px;
+}
+
+.lo-word {
+  font-size: clamp(2.5rem, 9vw, 3.75rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  animation: lo-rise 600ms var(--lo-ease) 1300ms both;
+}
+
+.lo-dot {
+  color: var(--lo-soup-b);
+}
+
+.lo-tagline {
+  color: var(--lo-muted);
+  font-size: clamp(1rem, 3.6vw, 1.25rem);
+  animation: lo-rise 600ms var(--lo-ease) 1500ms both;
+}
+
+@keyframes lo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+/* ---------- 2. Cooking indicator ---------- */
+
+.lo-cooking {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  color: var(--lo-text);
+  font-family: var(--lo-font);
+  text-align: center;
+  transition: opacity 300ms var(--lo-ease);
+}
+
+/* inside an element of the page, e.g. the recipe grid */
+.lo-cooking.is-inline {
+  grid-column: 1 / -1;
+  min-height: 300px;
+  padding: 24px 16px;
+  animation: lo-fade-in 300ms var(--lo-ease) both;
+}
+
+/* over the whole page */
+.lo-cooking.is-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  padding: 24px;
+  background: rgb(255 255 255 / 0.86);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  backdrop-filter: saturate(160%) blur(14px);
+  animation: lo-fade-in 300ms var(--lo-ease) both;
+}
+
+.lo-cooking.is-leaving {
+  opacity: 0;
+}
+
+.lo-cooking .lo-pot-svg {
+  width: 168px;
+  height: auto;
+  margin-bottom: 6px;
+}
+
+.lo-cooking .lo-lid,
+.lo-cooking .lo-veg {
+  display: none;
+}
+
+.lo-cooking .lo-spoon {
+  animation: lo-stir 1.6s ease-in-out infinite alternate;
+}
+
+.lo-cooking .lo-bubble {
+  animation: lo-bubble 1.8s ease-in infinite;
+}
+
+.lo-cooking .lo-bubble:nth-of-type(2) {
+  animation-delay: 0.5s;
+}
+
+.lo-cooking .lo-bubble:nth-of-type(3) {
+  animation-delay: 1s;
+}
+
+.lo-cooking .lo-bubble:nth-of-type(4) {
+  animation-delay: 1.35s;
+}
+
+.lo-cooking .lo-steam path {
+  animation: lo-steam 2.4s var(--lo-ease) infinite;
+}
+
+.lo-cooking .lo-steam path:nth-child(2) {
+  animation-delay: 0.8s;
+}
+
+.lo-cooking .lo-steam path:nth-child(3) {
+  animation-delay: 1.6s;
+}
+
+@keyframes lo-stir {
+  from {
+    transform: rotate(-14deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+
+@keyframes lo-bubble {
+  0% {
+    transform: scale(0);
+  }
+  70% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes lo-steam {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px);
+  }
+}
+
+@keyframes lo-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.lo-message {
+  min-height: 1.4em;
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  transition: opacity 220ms var(--lo-ease), transform 220ms var(--lo-ease);
+}
+
+.lo-message.is-changing {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.lo-progress {
+  width: min(280px, 80%);
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.07);
+}
+
+.lo-progress-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--lo-soup-a), var(--lo-soup-b));
+  transition: width 400ms linear;
+}
+
+.lo-slow {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--lo-muted);
+  font-size: 14px;
+  line-height: 1.45;
+  opacity: 0;
+  transition: opacity 400ms var(--lo-ease);
+}
+
+.lo-cooking.is-slow .lo-slow {
+  opacity: 1;
+}
+
+/* ---------- Reduced motion: no movement, the information stays ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .lo-intro {
+    display: none;
+  }
+
+  .lo-cooking *,
+  .lo-cooking {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .lo-cooking .lo-bubble {
+    transform: scale(1);
+  }
+
+  .lo-cooking .lo-steam path {
+    opacity: 0.6;
+  }
+}

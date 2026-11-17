@@ -1,64 +1,25 @@
-"""Pictures for AI recipes, without a running Ollama (the HTTP call is faked)."""
+"""Photos for AI recipes, without network (the photo services are faked)."""
 
 import asyncio
+import dataclasses
 
 import pytest
 
-from app.config import settings
 from app.services import ai_image
 from app.services.ai_recipe import AIError
 
-
-def run_with(answer=None, error=None):
-    sent = []
-
-    async def fake_post(body):
-        sent.append(body)
-        if error:
-            raise AIError(error)
-        return answer
-
-    original = ai_image._post
-    ai_image._post = fake_post
-    try:
-        return asyncio.run(ai_image.generate_image("Spinach Omelette", ["eggs", "spinach"])), sent
-    finally:
-        ai_image._post = original
-
-
-def test_prompt_names_dish_and_ingredients_without_text():
-    prompt = ai_image.build_prompt("Spinach Omelette", ["eggs", "spinach"])
-    assert "Spinach Omelette" in prompt
-    assert "eggs, spinach" in prompt
-    assert "No text" in prompt
-
-
-def test_picture_comes_back_as_data_url():
-    image, sent = run_with({"created": 1, "data": [{"b64_json": "iVBORw0KGgo="}]})
-    assert image == "data:image/png;base64,iVBORw0KGgo="
-    assert sent[0]["model"] == settings.ollama_image_model
-    assert sent[0]["response_format"] == "b64_json"
-    assert sent[0]["size"] == ai_image.SIZE
-
-
-@pytest.mark.parametrize("answer", [{}, {"data": []}, {"data": [{"url": "x"}]}, {"data": [{"b64_json": ""}]}])
-def test_unreadable_answer_is_an_error(answer):
-    with pytest.raises(AIError) as error:
-        run_with(answer)
-    assert error.value.reason == "bad_answer"
-
-
-def test_missing_model_message_names_the_pull_command():
-    with pytest.raises(AIError) as error:
-        run_with(error="no_model")
-    assert "ollama pull" in ai_image.failure_message(error.value)
-
-
-# --- Pexels and the image source switch ---------------------------------------------
-
-import dataclasses  # noqa: E402
-
-PHOTO = {
+PIXABAY_HIT = {
+    "hits": [
+        {
+            "pageURL": "https://pixabay.com/photos/fried-rice-123/",
+            "user": "anacook",
+            "user_id": 42,
+            "webformatURL": "https://pixabay.com/get/small.jpg",
+            "largeImageURL": "https://pixabay.com/get/large.jpg",
+        }
+    ]
+}
+PEXELS_HIT = {
     "photos": [
         {
             "url": "https://www.pexels.com/photo/fried-rice-123/",
@@ -70,89 +31,100 @@ PHOTO = {
 }
 
 
-def with_settings(**changes):
+@pytest.fixture(autouse=True)
+def clean_state():
     original = ai_image.settings
-    ai_image.settings = dataclasses.replace(original, **changes)
-    return original
+    ai_image._cache.clear()
+    yield
+    ai_image.settings = original
+    ai_image._cache.clear()
 
 
-def pexels_answers(*answers):
-    queue, asked = list(answers), []
+def use(**changes):
+    ai_image.settings = dataclasses.replace(ai_image.settings, **changes)
 
-    async def fake(query):
-        asked.append(query)
+
+def fake_get(*answers):
+    queue, calls = list(answers), []
+
+    async def fake(url, params, headers=None):
+        calls.append((url, params, headers))
         return queue.pop(0)
 
-    return fake, asked
+    return fake, calls
+
+
+def run(title, ingredients, *answers):
+    fake, calls = fake_get(*answers)
+    original = ai_image._get
+    ai_image._get = fake
+    try:
+        return asyncio.run(ai_image.picture_for(title, ingredients)), calls
+    finally:
+        ai_image._get = original
 
 
 def test_queries_go_from_dish_to_ingredients():
     assert ai_image.queries("Golden Chicken & Spinach Skillet!", ["chicken", "spinach", "rice"]) == [
         "Golden Chicken Spinach Skillet",
-        "chicken spinach dish",
+        "chicken spinach",
     ]
 
 
-def test_pexels_photo_with_credit():
-    fake, asked = pexels_answers(PHOTO)
-    original_fn, original = ai_image._pexels, with_settings(pexels_api_key="k", image_source="pexels")
-    ai_image._pexels = fake
+def test_pixabay_photo_with_credit():
+    use(pixabay_api_key="k", pexels_api_key="")
+    picture, calls = run("Fried Rice", ["rice"], PIXABAY_HIT)
+    assert picture.url == "https://pixabay.com/get/large.jpg"
+    assert picture.provider == "Pixabay"
+    assert picture.photographer == "anacook"
+    assert picture.photographer_url == "https://pixabay.com/users/anacook-42/"
+    url, params, _ = calls[0]
+    assert url == ai_image.PIXABAY_SEARCH
+    assert params["category"] == "food" and params["q"] == "Fried Rice" and params["key"] == "k"
+
+
+def test_falls_back_to_the_ingredients():
+    use(pixabay_api_key="k")
+    _, calls = run("Zorblax Surprise", ["eggs", "spinach"], {"hits": []}, PIXABAY_HIT)
+    assert [c[1]["q"] for c in calls] == ["Zorblax Surprise", "eggs spinach"]
+
+
+def test_requests_are_cached_for_a_day():
+    use(pixabay_api_key="k")
+    run("Fried Rice", [], PIXABAY_HIT)
+    picture, calls = run("Fried Rice", [])  # no answer queued: must come from the cache
+    assert calls == [] and picture.provider == "Pixabay"
+
+
+def test_old_pexels_key_still_works():
+    use(pixabay_api_key="", pexels_api_key="old")
+    picture, calls = run("Fried Rice", [], PEXELS_HIT)
+    assert picture.provider == "Pexels" and picture.photographer == "Ana Cook"
+    assert calls[0][2] == {"Authorization": "old"}
+
+
+def test_no_key_says_how_to_get_photos():
+    use(pixabay_api_key="", pexels_api_key="")
+    with pytest.raises(AIError) as error:
+        asyncio.run(ai_image.picture_for("Fried Rice", []))
+    assert "PIXABAY_API_KEY" in ai_image.failure_message(error.value)
+
+
+def test_nothing_found():
+    use(pixabay_api_key="k")
+    with pytest.raises(AIError) as error:
+        run("Zorblax", ["moon dust"], {"hits": []}, {"hits": []})
+    assert error.value.reason == "not_found"
+
+
+def test_photo_already_on_the_page_is_skipped():
+    two = {"hits": [dict(PIXABAY_HIT["hits"][0]), dict(PIXABAY_HIT["hits"][0], largeImageURL="https://pixabay.com/get/other.jpg")]}
+    use(pixabay_api_key="k")
+    fake, _ = fake_get(two)
+    original = ai_image._get
+    ai_image._get = fake
     try:
-        picture = asyncio.run(ai_image.picture_for("Fried Rice", ["rice"]))
+        picture = asyncio.run(ai_image.picture_for("Stew", [], ["https://pixabay.com/get/large.jpg"]))
     finally:
-        ai_image._pexels, ai_image.settings = original_fn, original
-    assert picture.url.endswith("landscape.jpg")
-    assert picture.photographer == "Ana Cook"
-    assert picture.page_url.startswith("https://www.pexels.com/photo/")
-    assert asked == ["Fried Rice"]
-
-
-def test_pexels_falls_back_to_the_ingredients():
-    fake, asked = pexels_answers({"photos": []}, PHOTO)
-    original_fn, original = ai_image._pexels, with_settings(pexels_api_key="k", image_source="pexels")
-    ai_image._pexels = fake
-    try:
-        asyncio.run(ai_image.picture_for("Zorblax Surprise", ["eggs", "spinach"]))
-    finally:
-        ai_image._pexels, ai_image.settings = original_fn, original
-    assert asked == ["Zorblax Surprise", "eggs spinach dish"]
-
-
-def test_no_key_and_no_ollama_says_how_to_get_photos():
-    original = with_settings(pexels_api_key="", image_source="pexels")
-    try:
-        with pytest.raises(AIError) as error:
-            asyncio.run(ai_image.picture_for("Fried Rice", []))
-    finally:
-        ai_image.settings = original
-    assert "PEXELS_API_KEY" in ai_image.failure_message(error.value)
-
-
-def test_ollama_source_falls_back_to_pexels_when_it_fails():
-    async def broken(body):
-        raise AIError("no_model")
-
-    fake, asked = pexels_answers(PHOTO)
-    saved = (ai_image._post, ai_image._pexels)
-    original = with_settings(pexels_api_key="k", image_source="ollama", ollama_image_model="x/flux2-klein")
-    ai_image._post, ai_image._pexels = broken, fake
-    try:
-        picture = asyncio.run(ai_image.picture_for("Fried Rice", []))
-    finally:
-        (ai_image._post, ai_image._pexels), ai_image.settings = saved, original
-    assert picture.photographer == "Ana Cook"
-
-
-def test_ollama_source_uses_the_generated_picture():
-    async def painted(body):
-        return {"data": [{"b64_json": "iVBOR"}]}
-
-    saved = ai_image._post
-    original = with_settings(image_source="ollama", ollama_image_model="x/flux2-klein")
-    ai_image._post = painted
-    try:
-        picture = asyncio.run(ai_image.picture_for("Fried Rice", []))
-    finally:
-        ai_image._post, ai_image.settings = saved, original
-    assert picture.url == "data:image/png;base64,iVBOR"
-    assert picture.photographer is None
+        ai_image._get = original
+    assert picture.url == "https://pixabay.com/get/other.jpg"

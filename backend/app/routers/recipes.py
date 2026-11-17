@@ -1,31 +1,37 @@
-"""POST /api/generate: up to three valid Spoonacular recipes.
-POST /api/generate-ai: one recipe written by the local AI (Ollama).
-POST /api/recipe-image: a picture for that recipe (Ollama image model)."""
+"""The recipe API. All recipes are written by the local AI (Ollama).
+
+POST /api/ai-ideas: three clearly different dishes for the request.
+POST /api/generate-ai: one recipe (for one of those dishes).
+POST /api/recipe-image: a photo for that recipe (Pixabay or Pexels).
+POST /api/ai-warmup: loads the model while the user is still typing."""
 
 import logging
 
 from fastapi import APIRouter
 
-from app.models import AIRequest, GenerateRequest, GenerateResponse, ImageRequest, ImageResponse
-from app.services import ai_image, ai_recipe, spoonacular
-from app.services.recipe_service import build_response, failure_response
+from app.models import (
+    AIRequest,
+    GenerateResponse,
+    IdeasResponse,
+    ImageRequest,
+    ImageResponse,
+)
+from app.services import ai_image, ai_recipe
 
 router = APIRouter(tags=["recipes"])
 log = logging.getLogger(__name__)
 
 
-@router.post("/generate", response_model=GenerateResponse)
-async def generate(request: GenerateRequest) -> GenerateResponse:
-    # Open: typo/synonym/German names FR-23/24/46, German recipes FR-47
+@router.post("/ai-ideas", response_model=IdeasResponse)
+async def ai_ideas(request: AIRequest) -> IdeasResponse:
+    """Step 1 for the local AI: three clearly different dishes, planned in one call."""
     try:
-        search = await spoonacular.find_candidates([g.name for g in request.groceries])
-    except spoonacular.SpoonacularError as error:
-        log.warning("Spoonacular request failed (%s): %s", error.reason, error)
-        return failure_response(error.reason)
-
-    response = build_response(search.candidates, request, search.blockers)
-    log.info("Answer: %d recipe(s). %s", len(response.recipes), response.message or "")
-    return response
+        ideas = await ai_recipe.plan_ideas(request)
+    except ai_recipe.AIError as error:
+        log.warning("AI ideas failed (%s)", error.reason)
+        message = ai_recipe.FAILURES[error.reason].format(model=ai_recipe.settings.ollama_model)
+        return IdeasResponse(message=message)
+    return IdeasResponse(ideas=ideas)
 
 
 @router.post("/generate-ai", response_model=GenerateResponse)
@@ -38,13 +44,14 @@ async def generate_ai(request: AIRequest) -> GenerateResponse:
 @router.post("/recipe-image", response_model=ImageResponse)
 async def recipe_image(request: ImageRequest) -> ImageResponse:
     try:
-        picture = await ai_image.picture_for(request.title, request.ingredients)
+        picture = await ai_image.picture_for(request.title, request.ingredients, request.avoid)
     except ai_recipe.AIError as error:
         log.warning("No picture for '%s' (%s)", request.title, error.reason)
         return ImageResponse(message=ai_image.failure_message(error))
     log.info("Picture ready for '%s'", request.title)
     return ImageResponse(
         image_url=picture.url,
+        provider=picture.provider,
         photographer=picture.photographer,
         photographer_url=picture.photographer_url,
         page_url=picture.page_url,

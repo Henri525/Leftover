@@ -51,7 +51,7 @@ def _singular(word: str) -> str:
 
 
 def is_pantry(name: str, aisle: str | None = None) -> bool:
-    """True if the ingredient is a pantry basic. `aisle` is Spoonacular's supermarket aisle."""
+    """True if the ingredient is a pantry basic. `aisle` is an optional supermarket aisle."""
     words = [_singular(w) for w in re.findall(r"[a-z]+", name.lower())]
     core = " ".join(w for w in words if w not in MODIFIERS)
 

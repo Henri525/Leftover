@@ -22,25 +22,12 @@ class Appliance(str, Enum):  # FR-3
     blender = "blender"
 
 
-class Language(str, Enum):  # FR-47/48
-    en = "en"
-    de = "de"
-
-
 class Grocery(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     # FR-8/32/42 require quantity and unit. Optional until the frontend has the fields.
     quantity: float | None = Field(default=None, gt=0)
     unit: Unit | None = None
     flagged: bool = False  # FR-7
-
-
-class GenerateRequest(BaseModel):
-    # Pantry basics (salt, oil, spices ...) are always assumed, see services/pantry.py.
-    appliances: list[Appliance] | None = None  # None: no restriction; [] : no appliance at all
-    groceries: list[Grocery] = Field(min_length=1)  # FR-30
-    servings: int = Field(default=1, ge=1, le=6)  # FR-43/44
-    language: Language = Language.en  # FR-48
 
 
 class Ingredient(BaseModel):
@@ -77,7 +64,7 @@ class Recipe(BaseModel):
     uses_flagged: list[str] = []  # ... and which of them are flagged "use first"
     flagged_count: int = 0  # FR-21
     ready_in_minutes: int | None = None
-    image_url: str | None = None  # photo from Spoonacular
+    image_url: str | None = None  # photo, loaded by the page afterwards (/api/recipe-image)
     source_url: str | None = None  # original recipe
     # Only for recipes written by the local AI:
     ai: bool = False
@@ -102,17 +89,19 @@ class GenerateResponse(BaseModel):
 
 
 class ImageRequest(BaseModel):
-    """A picture for a recipe the local AI wrote."""
+    """A photo for a recipe the local AI wrote."""
 
     title: str = Field(min_length=1, max_length=120)
     ingredients: list[str] = Field(default=[], max_length=20)
+    avoid: list[str] = Field(default=[], max_length=10)  # photo URLs already on the page
 
 
 class ImageResponse(BaseModel):
-    image_url: str | None = None  # photo URL (Pexels) or data URL (generated)
-    photographer: str | None = None  # Pexels credit
+    image_url: str | None = None  # photo URL, only to show it now (no permanent hotlinking)
+    provider: str | None = None  # "Pixabay" or "Pexels", for the credit
+    photographer: str | None = None
     photographer_url: str | None = None
-    page_url: str | None = None  # the photo on pexels.com
+    page_url: str | None = None  # the photo on the provider's site
     message: str | None = None  # why there is no picture
 
 
@@ -147,6 +136,8 @@ class AIRequest(BaseModel):
     quick: bool = False  # at most 30 minutes
     max_calories: int | None = Field(default=None, ge=100, le=3000)  # per serving
     exclude: list[str] = Field(default=[], max_length=10)  # titles of earlier answers
+    slot: int | None = Field(default=None, ge=0, le=2)  # which of the 3 parallel ideas
+    dish: str | None = Field(default=None, max_length=120)  # write exactly this dish (from /ideas)
     appliances: list[Appliance] | None = None
 
     @model_validator(mode="after")
@@ -156,3 +147,10 @@ class AIRequest(BaseModel):
         if self.mode == Mode.describe and len(self.brief.strip()) < 8:
             raise ValueError("Describe in a few words what you would like to cook.")
         return self
+
+
+class IdeasResponse(BaseModel):
+    """POST /api/ai-ideas: three clearly different dishes, planned in one go."""
+
+    ideas: list[str] = []  # empty: the page falls back to three independent requests
+    message: str | None = None

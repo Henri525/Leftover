@@ -1,114 +1,79 @@
-"""The HTTP layer: our endpoint on one side, Spoonacular (faked with respx) on the other."""
+"""The HTTP layer: our endpoints, with the local AI and the photo search faked."""
 
 import pytest
 
 pytest.importorskip("fastapi")
-respx = pytest.importorskip("respx")
 
-import httpx
 from fastapi.testclient import TestClient
 
-from app.config import Settings
 from app.main import app
-from app.services import spoonacular
-from tests import fake_spoonacular as fake
+from app.services import ai_image, ai_recipe
+from tests.test_ai_recipe import FRIED_RICE
 
 client = TestClient(app)
-SEARCH = f"{spoonacular.BASE_URL}/recipes/findByIngredients"
-BULK = f"{spoonacular.BASE_URL}/recipes/informationBulk"
 
 
-@pytest.fixture(autouse=True)
-def api_key(monkeypatch):
-    monkeypatch.setattr(spoonacular, "settings", Settings(spoonacular_api_key="test-key"))
+@pytest.fixture
+def fake_ai(monkeypatch):
+    answers = []
+
+    async def fake_chat(messages, schema=None):
+        return answers.pop(0)
+
+    monkeypatch.setattr(ai_recipe, "_chat", fake_chat)
+    return answers
 
 
-def fake_search(request: httpx.Request) -> httpx.Response:
-    groceries = request.url.params["ingredients"].split(",")
-    return httpx.Response(200, json=fake.find_by_ingredients(groceries))
+def test_generate_ai_returns_a_checked_recipe(fake_ai):
+    fake_ai.append(FRIED_RICE)
+    body = {"groceries": [{"name": g} for g in ("eggs", "rice", "spinach")], "servings": 2}
+    answer = client.post("/api/generate-ai", json=body).json()
+    assert answer["failed"] is False
+    assert answer["recipes"][0]["title"] == "Spinach Egg Fried Rice"
+    assert answer["recipes"][0]["ai"] is True
 
 
-def fake_bulk(request: httpx.Request) -> httpx.Response:
-    ids = [int(i) for i in request.url.params["ids"].split(",")]
-    return httpx.Response(200, json=fake.information_bulk(ids))
+def test_ai_ideas_returns_three_dishes(fake_ai):
+    fake_ai.append(
+        {
+            "ideas": [
+                {"title": "Spinach Egg Fried Rice", "kind": "pan dish"},
+                {"title": "Spinach Rice Soup", "kind": "soup"},
+                {"title": "Baked Spinach Rice Cakes", "kind": "bake"},
+            ]
+        }
+    )
+    body = {"groceries": [{"name": g} for g in ("eggs", "rice", "spinach")]}
+    assert len(client.post("/api/ai-ideas", json=body).json()["ideas"]) == 3
 
 
-def post(*groceries):
-    return client.post("/api/generate", json={"groceries": [{"name": g} for g in groceries]})
+def test_ollama_not_running_is_reported(monkeypatch):
+    async def down(messages, schema=None):
+        raise ai_recipe.AIError("unavailable")
 
-
-@respx.mock
-def test_generate_returns_at_most_three_checked_recipes():
-    search = respx.get(SEARCH).mock(side_effect=fake_search)
-    respx.get(BULK).mock(side_effect=fake_bulk)
-
-    response = post("eggs", "spinach", "rice", "tomatoes", "cheese")
-
-    assert response.status_code == 200
-    recipes = response.json()["recipes"]
-    assert len(recipes) == 3
-    assert all(r["steps"] and r["ingredients"] for r in recipes)
-
-    sent = search.calls.last.request
-    assert sent.headers["x-api-key"] == "test-key"
-    assert "test-key" not in str(sent.url)
-    assert sent.url.params["ignorePantry"] == "true"
-    assert sent.url.params["number"] == "100"
-
-
-@respx.mock
-def test_no_detail_request_when_nothing_fits():
-    respx.get(SEARCH).mock(side_effect=fake_search)
-    bulk = respx.get(BULK).mock(side_effect=fake_bulk)
-
-    response = post("rice")
-
-    assert response.json()["recipes"] == []
-    assert not bulk.called
-
-
-@pytest.mark.parametrize(
-    ("status", "words"),
-    [(402, "limit is used up"), (401, "rejected"), (500, "did not answer")],
-)
-@respx.mock
-def test_notice_when_spoonacular_fails(status, words):  # FR-34, NFR-4
-    respx.get(SEARCH).mock(return_value=httpx.Response(status))
-
-    answer = post("eggs").json()
-
-    assert answer["recipes"] == []
+    monkeypatch.setattr(ai_recipe, "_chat", down)
+    answer = client.post("/api/generate-ai", json={"groceries": [{"name": "eggs"}]}).json()
     assert answer["failed"] is True
-    assert words in answer["message"]
-
-
-@respx.mock
-def test_notice_when_spoonacular_cannot_be_reached():
-    respx.get(SEARCH).mock(side_effect=httpx.ConnectError("no route"))
-
-    answer = post("eggs").json()
-
-    assert answer["failed"] is True
-    assert "did not answer" in answer["message"]
-
-
-def test_notice_when_the_key_is_missing(monkeypatch):
-    monkeypatch.setattr(spoonacular, "settings", Settings(spoonacular_api_key=""))
-
-    answer = post("eggs").json()
-
-    assert answer["failed"] is True
-    assert "no Spoonacular API key" in answer["message"]
-
-
-@respx.mock
-def test_no_match_is_not_a_failure():
-    respx.get(SEARCH).mock(side_effect=fake_search)
-    assert post("rice").json()["failed"] is False
+    assert "Ollama" in answer["message"]
 
 
 def test_request_without_groceries_is_refused():  # FR-30
-    assert client.post("/api/generate", json={"groceries": []}).status_code == 422
+    assert client.post("/api/generate-ai", json={"groceries": []}).status_code == 422
+
+
+def test_describe_needs_a_few_words():
+    body = {"mode": "describe", "brief": "food"}
+    assert client.post("/api/generate-ai", json=body).status_code == 422
+
+
+def test_missing_photo_key_gives_a_message(monkeypatch):
+    async def no_key(title, ingredients, avoid=None):
+        raise ai_recipe.AIError("disabled")
+
+    monkeypatch.setattr(ai_image, "picture_for", no_key)
+    answer = client.post("/api/recipe-image", json={"title": "Fried Rice"}).json()
+    assert answer["image_url"] is None
+    assert "PIXABAY_API_KEY" in answer["message"]
 
 
 def test_frontend_is_served():

@@ -5,15 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#ffffff">
   <meta name="description"
-        content="List what is in your fridge and get up to three recipes that use only what you have.">
+        content="List what is in your fridge and get three recipes that use only what you have.">
 
   <title>Leftover – cook with what you already have</title>
 
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1d1f'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2386c232'/%3E%3C/svg%3E">
-  <script>document.documentElement.classList.add("js");</script>
+  <script>
+    document.documentElement.classList.add("js");
+    // Cover the page until the cooking intro is mounted (leftover-cooking.js), so it does not
+    // flash first. Skipped with reduced motion; removed after 3 s in any case.
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.documentElement.classList.add("lo-intro-pending");
+      setTimeout(function () { document.documentElement.classList.remove("lo-intro-pending"); }, 3000);
+    }
+  </script>
   <link rel="preload" href="./assets/fonts/Inter-Variable.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./style.css?v=6">
-  <script src="./script.js?v=6" defer></script>
+  <link rel="stylesheet" href="./style.css?v=12">
+  <link rel="stylesheet" href="./leftover-cooking.css?v=1">
 </head>
 
 <body>
@@ -38,7 +46,7 @@
       <div class="hero-copy">
         <h1 id="hero-title">Cook with what you already have.</h1>
         <p class="hero-lead">
-          Tell Leftover what is in your fridge. Get up to three recipes
+          Tell Leftover what is in your fridge. Get three recipes
           that use only that. No shopping trip.
         </p>
       </div>
@@ -102,21 +110,7 @@
           </p>
         </div>
 
-        <div class="source-row">
-          <span id="source-label" class="source-label">Recipes from</span>
-          <div class="source-switch" role="radiogroup" aria-labelledby="source-label">
-            <button type="button" role="radio" data-source="spoonacular" aria-checked="true">
-              <span class="source-name">Recipe database</span>
-              <span class="source-note">Real recipes with photos</span>
-            </button>
-            <button type="button" role="radio" data-source="ai" aria-checked="false">
-              <span class="source-name">Local AI</span>
-              <span class="source-note">Written for your list, takes longer</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="ai-options" class="ai-options" hidden>
+        <div id="ai-options" class="ai-options">
           <div class="option">
             <span class="option-label" id="style-label">Recipe style</span>
             <div class="segmented" role="radiogroup" aria-labelledby="style-label" data-option="style">
@@ -163,8 +157,7 @@
           </div>
 
           <button id="find-recipes" class="button-primary" type="button">
-            <span class="button-label">Find recipes</span>
-            <span class="button-spinner" aria-hidden="true"></span>
+            <span class="button-label">Generate recipes</span>
           </button>
         </div>
 
@@ -182,11 +175,11 @@
         <h2 id="results-title" class="section-title">Recipes from your fridge.</h2>
         <p id="results-lead" class="section-lead"></p>
         <div id="recipe-list" class="recipe-grid"></div>
-        <p id="pexels-note" class="pexels-note" hidden>
-          <a href="https://www.pexels.com" target="_blank" rel="noopener">Photos provided by Pexels</a>
+        <p id="photo-note" class="photo-note" hidden>
+          <a href="https://pixabay.com" target="_blank" rel="noopener">Photos provided by Pixabay</a>
         </p>
         <div id="results-actions" class="results-actions" hidden>
-          <button id="try-another" type="button" class="button-secondary">Try another recipe</button>
+          <button id="try-another" type="button" class="button-secondary">Try 3 other recipes</button>
         </div>
       </div>
     </section>
@@ -208,7 +201,7 @@
           <li class="how-tile reveal">
             <span class="how-number" aria-hidden="true">3</span>
             <h3>Pick a recipe</h3>
-            <p>Get up to three recipes that need nothing beyond your list and a few pantry basics.</p>
+            <p>Get three recipes that need nothing beyond your list and a few pantry basics.</p>
           </li>
         </ol>
       </div>
@@ -217,11 +210,7 @@
 
   <footer class="footer">
     <div class="section-inner footer-inner">
-      <p>
-        Recipes and photos by
-        <a href="https://spoonacular.com/food-api" target="_blank" rel="noopener">Spoonacular</a>.
-        Your ingredient list stays in this browser tab and is gone when you close it.
-      </p>
+      <p>Your ingredient list stays in this browser tab and is gone when you close it.</p>
       <p>Leftover is a university project.</p>
     </div>
   </footer>
@@ -232,5 +221,8 @@
     </form>
     <div id="sheet-content" class="sheet-content"></div>
   </dialog>
+
+  <script src="./leftover-cooking.js?v=1" data-auto-intro></script>
+  <script src="./script.js?v=12"></script>
 </body>
 </html>

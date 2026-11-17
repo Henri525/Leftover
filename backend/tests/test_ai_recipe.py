@@ -56,7 +56,7 @@ def run(req, *answers):
     queue = list(answers)
     calls = []
 
-    async def fake_chat(messages):
+    async def fake_chat(messages, schema=None):
         calls.append(messages)
         return queue.pop(0)
 
@@ -269,3 +269,100 @@ def test_times_components_and_chef_note_reach_the_recipe():
     assert (recipe.prep_minutes, recipe.cook_minutes, recipe.ready_in_minutes) == (5, 15, 20)
     assert recipe.ingredients[0].component == "Main"
     assert recipe.chef_note.startswith("Swap spinach")
+
+
+def test_each_parallel_slot_gets_its_own_direction():
+    prompts = [ai_recipe.build_prompt(request("eggs", "rice", slot=i)) for i in range(3)]
+    for i, prompt in enumerate(prompts):
+        assert f"idea {i + 1} of 3" in prompt
+        assert ai_recipe.ANGLES[i] in prompt
+    assert "of 3 for the same request" not in ai_recipe.build_prompt(request("eggs", "rice"))
+
+
+def test_chat_uses_a_big_context_and_keeps_the_model_loaded():
+    body = ai_recipe.chat_body([{"role": "user", "content": "hi"}])
+    assert body["options"]["num_ctx"] >= 8192
+    assert body["keep_alive"]
+    assert body["format"] is ai_recipe.SCHEMA
+
+
+# --- three different dishes ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "a, b, similar",
+    [
+        ("Vegan and Vegetarian Cozy Winter Stew", "Cozy Vegan and Vegetarian Winter Stew", True),
+        ("Vegan and Vegetarian Cozy Winter Stew", "Vegan and Vegetarian Cozy Winter Soup", False),
+        ("Lentil Stew", "Hearty Lentil Stew with Carrots", True),
+        ("Mini Spinach Quiches", "Tomato Bruschetta", False),
+    ],
+)  # fmt: skip
+def test_too_similar(a, b, similar):
+    assert ai_recipe.too_similar(a, b) is similar
+
+
+def test_grocery_words_do_not_make_titles_similar():
+    req = request("eggs", "rice", "spinach")
+    ignore = ai_recipe.grocery_words(req)
+    assert not ai_recipe.too_similar("Spinach Egg Fried Rice", "Spinach Rice Soup", ignore)
+    assert ai_recipe.too_similar("Spinach Rice Soup", "Creamy Rice and Spinach Soup", ignore)
+
+
+def ideas(*pairs):
+    return {"ideas": [{"title": t, "kind": k} for t, k in pairs]}
+
+
+def test_pick_ideas_keeps_three_different_dishes():
+    req = request("eggs", "rice", "spinach")
+    answer = ideas(("Spinach Egg Fried Rice", "pan dish"), ("Spinach Rice Soup", "soup"),
+                   ("Baked Spinach Rice Cakes", "bake"))  # fmt: skip
+    assert ai_recipe.pick_ideas(answer, req) == [
+        "Spinach Egg Fried Rice", "Spinach Rice Soup", "Baked Spinach Rice Cakes"
+    ]  # fmt: skip
+
+
+def test_pick_ideas_refuses_the_same_dish_twice():
+    req = describe("Something cozy for a winter evening")
+    answer = ideas(("Vegan Cozy Winter Stew", "stew"), ("Cozy Vegan Winter Stew", "stew"),
+                   ("Winter Soup", "soup"))  # fmt: skip
+    assert ai_recipe.pick_ideas(answer, req) == []
+
+
+def test_pick_ideas_refuses_three_of_the_same_kind_in_ingredient_mode():
+    req = request("eggs", "rice", "spinach")
+    answer = ideas(("Egg Rice Stew", "stew"), ("Spinach Stew", "stew"), ("Rice Stew", "stew"))
+    assert ai_recipe.pick_ideas(answer, req) == []
+
+
+def test_pick_ideas_skips_earlier_dishes():
+    req = request("eggs", "rice", "spinach", exclude=["Spinach Egg Fried Rice"])
+    answer = ideas(("Egg Fried Rice with Spinach", "pan dish"), ("Spinach Rice Soup", "soup"),
+                   ("Baked Rice Cakes", "bake"))  # fmt: skip
+    assert ai_recipe.pick_ideas(answer, req) == []
+
+
+def test_plan_ideas_retries_once_then_gives_up():
+    same = ideas(("Stew", "stew"), ("Stew", "stew"), ("Stew", "stew"))
+    good = ideas(("Fried Rice", "pan dish"), ("Rice Soup", "soup"), ("Rice Bake", "bake"))
+    queue, calls = [same, good], []
+
+    async def fake_chat(messages, schema=None):
+        calls.append(schema)
+        return queue.pop(0)
+
+    original = ai_recipe._chat
+    ai_recipe._chat = fake_chat
+    try:
+        result = asyncio.run(ai_recipe.plan_ideas(request("eggs", "rice")))
+    finally:
+        ai_recipe._chat = original
+    assert result == ["Fried Rice", "Rice Soup", "Rice Bake"]
+    assert calls == [ai_recipe.IDEAS_SCHEMA, ai_recipe.IDEAS_SCHEMA]
+
+
+def test_recipe_prompt_names_the_planned_dish():
+    prompt = ai_recipe.build_prompt(request("eggs", "rice", dish="Baked Spinach Rice Cakes"))
+    assert '"Baked Spinach Rice Cakes"' in prompt
+    assert "Write exactly this dish" in prompt
+    assert "without diet words" in prompt

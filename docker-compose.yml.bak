@@ -1,7 +1,0 @@
-# Local development: runs the app in Docker.
-services:
-  app:
-    build: .
-    ports:
-      - "8000:8000"
-    env_file: .env

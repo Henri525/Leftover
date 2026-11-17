@@ -1,16 +1,29 @@
-// Leftover: the page keeps the ingredient list, asks the server for recipes
-// (POST /api/generate, or /api/generate-ai for the local AI) and shows at most three of them.
+// Leftover: the page keeps the ingredient list or a description, asks the local AI for three
+// different recipes (POST /api/ai-ideas, then /api/generate-ai) and shows them.
 
 const MAX_RECIPES = 3;
 const MAX_SERVINGS = 6;
-const REQUEST_TIMEOUT_MS = 30000;
-const AI_TIMEOUT_MS = 200000; // a local model can need a minute or more
+const AI_TIMEOUT_MS = 620000; // a local model can need minutes (two tries of up to 300 s each)
 const IMAGE_TIMEOUT_MS = 320000; // the picture comes after the recipe and can take longer
-const SOURCES = ["spoonacular", "ai"];
 const MODES = ["ingredients", "describe"];
 const STYLES = ["easy", "gourmet"];
 const DIETS = ["vegan", "vegetarian", "gluten-free", "dairy-free", "keto", "low-carb"];
 const MIN_BRIEF = 8;
+const PROVIDER_SITES = { Pixabay: "https://pixabay.com", Pexels: "https://www.pexels.com" };
+
+// Texts for the cooking animation (leftover-cooking.js) while recipes load.
+const AI_COOKING = {
+  messages: [
+    "Planning three different dishes…",
+    "Chopping up some ideas…",
+    "Letting the flavours simmer…",
+    "Writing the steps…"
+  ],
+  minVisible: 900,
+  slowAfter: 4000,
+  slowNote: "The local AI runs on your own computer, so the first recipe can take a minute."
+};
+const Cooking = window.LeftoverAnimations; // undefined if leftover-cooking.js is missing
 const VISIT_KEY = "leftover.visit";
 const SUGGESTIONS = [
   "eggs", "spinach", "rice", "tomatoes", "cheese", "chicken",
@@ -42,7 +55,7 @@ const briefInput = document.querySelector("#brief");
 const aiOptions = document.querySelector("#ai-options");
 const calorieInput = document.querySelector("#max-calories");
 const pantryNote = document.querySelector(".pantry-note");
-const pexelsNote = document.querySelector("#pexels-note");
+const photoNote = document.querySelector("#photo-note");
 const dialog = document.querySelector("#recipe-dialog");
 const sheetContent = document.querySelector("#sheet-content");
 
@@ -51,7 +64,6 @@ const sheetContent = document.querySelector("#sheet-content");
 const state = {
   ingredients: [],
   servings: 2,
-  source: "spoonacular",
   mode: "ingredients", // or "describe" (local AI only)
   brief: "",
   style: "easy",
@@ -72,7 +84,6 @@ function loadVisit() {
         .filter((item) => item && typeof item.name === "string" && item.name)
         .map((item) => ({ name: item.name.slice(0, 50), flagged: Boolean(item.flagged) }));
     }
-    if (SOURCES.includes(saved.source)) state.source = saved.source;
     if (MODES.includes(saved.mode)) state.mode = saved.mode;
     if (typeof saved.brief === "string") state.brief = saved.brief.slice(0, 500);
     if (STYLES.includes(saved.style)) state.style = saved.style;
@@ -250,7 +261,7 @@ function changeServings(step) {
 servingsLess.addEventListener("click", () => changeServings(-1));
 servingsMore.addEventListener("click", () => changeServings(1));
 
-/* ---------- Recipe source: database or local AI ---------- */
+/* ---------- Local AI ---------- */
 
 // Loads the AI model while the user is still typing, so the first recipe starts sooner.
 let warmedUp = false;
@@ -260,37 +271,10 @@ function warmUpAI() {
   fetch("/api/ai-warmup", { method: "POST" }).catch(() => { warmedUp = false; });
 }
 
-const sourceButtons = document.querySelectorAll(".source-switch [data-source]");
-
-// "Describe it" only works with the AI; the database needs an ingredient list.
-function useAI() {
-  return state.mode === "describe" || state.source === "ai";
-}
-
-function renderSource() {
-  sourceButtons.forEach((button) => {
-    const database = button.dataset.source === "spoonacular";
-    const selected = button.dataset.source === (useAI() ? "ai" : "spoonacular");
-    button.setAttribute("aria-checked", String(selected));
-    button.tabIndex = selected ? 0 : -1;
-    button.disabled = database && state.mode === "describe";
-    button.querySelector(".source-note").textContent = database
-      ? (state.mode === "describe" ? "Needs an ingredient list" : "Real recipes with photos")
-      : (state.mode === "describe" ? "Written for your description" : "Written for your list, takes longer");
-  });
-  aiOptions.hidden = !useAI();
-  if (useAI()) warmUpAI();
+function renderForm() {
+  warmUpAI();
   pantryNote.hidden = state.mode === "describe";
-  findButton.querySelector(".button-label").textContent = useAI() ? "Generate recipe" : "Find recipes";
 }
-
-sourceButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    state.source = button.dataset.source;
-    saveVisit();
-    renderSource();
-  });
-});
 
 /* ---------- Start by ingredients or by a description ---------- */
 
@@ -305,7 +289,7 @@ function renderMode() {
   ingredientsPanel.hidden = state.mode === "describe";
   describePanel.hidden = state.mode !== "describe";
   briefInput.value = state.brief;
-  renderSource();
+  renderForm();
 }
 
 modeButtons.forEach((button) => {
@@ -381,7 +365,6 @@ calorieInput.addEventListener("change", () => {
 
 function buildRequest() {
   const groceries = state.ingredients.map((item) => ({ name: item.name, flagged: item.flagged }));
-  if (!useAI()) return { groceries, servings: state.servings, language: "en" };
   return {
     mode: state.mode,
     groceries: state.mode === "ingredients" ? groceries : [],
@@ -435,11 +418,12 @@ function photo(recipe, className) {
   image.src = recipe.image_url;
   frame.append(image);
 
-  // Pexels asks to credit the photographer and link to the photo.
+  // Pixabay and Pexels ask to show where the photo is from and who took it.
   const credit = recipe.image_credit;
-  if (credit && credit.photographer) {
-    const link = el("a", "photo-credit", `Photo: ${credit.photographer} / Pexels`);
-    link.href = credit.page_url || credit.photographer_url || "https://www.pexels.com";
+  if (credit && credit.provider) {
+    const by = credit.photographer ? `${credit.photographer} / ` : "";
+    const link = el("a", "photo-credit", `Photo: ${by}${credit.provider}`);
+    link.href = credit.page_url || credit.photographer_url || PROVIDER_SITES[credit.provider] || "#";
     link.target = "_blank";
     link.rel = "noopener";
     frame.append(link);
@@ -458,25 +442,31 @@ function usesList(recipe) {
   return list;
 }
 
-function renderSkeletons() {
-  const ai = useAI();
+// Opens the results area for a new search. While it loads, the cooking animation from
+// leftover-cooking.js fills the recipe grid (see findAIRecipes).
+function startResults() {
   resultsActions.hidden = true;
-  pexelsNote.hidden = true;
+  photoNote.hidden = true;
+  usedPhotos = [];
   recipeList.replaceChildren();
   recipeList.setAttribute("aria-busy", "true");
-  for (let i = 0; i < (ai ? 1 : MAX_RECIPES); i += 1) {
+  resultsLead.textContent = "";
+  results.hidden = false;
+}
+
+// Local AI, after the first recipe: placeholders for the dishes that are still being written.
+function renderSlots(ideas) {
+  for (let i = 0; i < MAX_RECIPES; i += 1) {
     const card = el("div", "recipe-card is-skeleton");
+    card.dataset.slot = i;
     card.style.setProperty("--i", i);
     card.setAttribute("aria-hidden", "true");
     const body = el("div", "recipe-body");
+    if (ideas) body.append(el("p", "skeleton-title", ideas[i]));
     body.append(el("div", "bone"), el("div", "bone is-short"), el("div", "bone is-tiny"));
     card.append(el("div", "recipe-photo"), body);
     recipeList.append(card);
   }
-  resultsLead.textContent = ai
-    ? "The local AI is writing a recipe. This can take a minute…"
-    : "Checking every recipe against your list…";
-  results.hidden = false;
 }
 
 function listWords(words) {
@@ -496,9 +486,17 @@ function renderNotice(title, text, alsoNeed = []) {
   results.hidden = false;
 }
 
-/* A picture for an AI recipe: a Pexels photo or a locally generated image, fetched after the
-   recipe is shown so it never holds the recipe up. */
-async function paintPicture(recipe, card) {
+/* A photo for an AI recipe, fetched after the recipe is shown so it never holds the recipe up.
+   Photo requests go one after another and name the photos already on the page, so two
+   similar dishes do not get the same photo. */
+let photoQueue = Promise.resolve();
+let usedPhotos = [];
+
+function paintPicture(recipe, card) {
+  photoQueue = photoQueue.then(() => paintPictureNow(recipe, card));
+}
+
+async function paintPictureNow(recipe, card) {
   const frame = card.querySelector(".recipe-photo");
   const note = el("span", "painting-note", "Finding a picture…");
   frame.classList.add("is-painting");
@@ -510,20 +508,26 @@ async function paintPicture(recipe, card) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: recipe.title,
-        ingredients: recipe.ingredients.filter((item) => !item.pantry).map((item) => item.name)
+        ingredients: recipe.ingredients.filter((item) => !item.pantry).map((item) => item.name),
+        avoid: usedPhotos.slice(-10)
       }),
       signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS)
     });
     const data = await response.json();
     if (!data.image_url) throw new Error(data.message || "No picture");
     recipe.image_url = data.image_url; // the recipe sheet shows it from now on
-    if (data.photographer) {
+    usedPhotos.push(data.image_url);
+    if (data.provider) {
       recipe.image_credit = {
+        provider: data.provider,
         photographer: data.photographer,
         photographer_url: data.photographer_url,
         page_url: data.page_url
       };
-      pexelsNote.hidden = false;
+      const sourceLink = photoNote.querySelector("a");
+      sourceLink.textContent = `Photos provided by ${data.provider}`;
+      sourceLink.href = PROVIDER_SITES[data.provider] || "#";
+      photoNote.hidden = false;
     }
     if (card.isConnected) frame.replaceWith(photo(recipe, "recipe-photo"));
   } catch (error) {
@@ -536,44 +540,34 @@ async function paintPicture(recipe, card) {
   }
 }
 
-function renderRecipes(recipes, message) {
-  recipeList.removeAttribute("aria-busy");
-  recipeList.replaceChildren();
+function recipeCard(recipe, index) {
+  const card = el("article", "recipe-card");
+  card.style.setProperty("--i", index);
 
-  recipes.slice(0, MAX_RECIPES).forEach((recipe, index) => {
-    const card = el("article", "recipe-card");
-    card.style.setProperty("--i", index);
+  const body = el("div", "recipe-body");
+  const title = el("h3", "recipe-title");
+  const open = el("button", "recipe-open", recipe.title);
+  open.type = "button";
+  open.addEventListener("click", () => openRecipe(recipe));
+  title.append(open);
 
-    const body = el("div", "recipe-body");
-    const title = el("h3", "recipe-title");
-    const open = el("button", "recipe-open", recipe.title);
-    open.type = "button";
-    open.addEventListener("click", () => openRecipe(recipe));
-    title.append(open);
+  const meta = el("ul", "meta");
+  metaItems(recipe).forEach((text) => meta.append(el("li", "", text)));
 
-    const meta = el("ul", "meta");
-    metaItems(recipe).forEach((text) => meta.append(el("li", "", text)));
+  body.append(title, meta);
+  if (recipe.description) body.append(el("p", "recipe-description", recipe.description));
+  if (recipe.uses.length) body.append(usesList(recipe));
+  body.append(el("span", "recipe-more", "View recipe"));
 
-    body.append(title, meta);
-    if (recipe.description) body.append(el("p", "recipe-description", recipe.description));
-    if (recipe.uses.length) body.append(usesList(recipe));
-    body.append(el("span", "recipe-more", "View recipe"));
+  card.append(photo(recipe, "recipe-photo"), body);
+  return card;
+}
 
-    card.append(photo(recipe, "recipe-photo"), body);
-    recipeList.append(card);
-    if (recipe.id < 0 && !recipe.image_url) paintPicture(recipe, card); // AI recipe
-  });
-
-  const ai = recipes.some((recipe) => recipe.ai);
-  let base = "Each one needs only what is on your list, plus pantry basics.";
-  if (ai) {
-    base = state.mode === "describe"
-      ? "Written by the local AI for your description. Check it before you cook: AI can make mistakes and does not know your allergies."
-      : "Uses only what is on your list, plus pantry basics. Check it before you cook: AI can make mistakes.";
-  }
-  resultsLead.textContent = message ? `${message} ${base}` : base;
-  resultsActions.hidden = !ai;
-  results.hidden = false;
+function leadText(message) {
+  const base = state.mode === "describe"
+    ? "Written by the local AI for your description. Check them before you cook: AI can make mistakes and does not know your allergies."
+    : "Each one uses only what is on your list, plus pantry basics. Check them before you cook: AI can make mistakes.";
+  return message ? `${message} ${base}` : base;
 }
 
 function ingredientRows(items) {
@@ -693,78 +687,194 @@ dialog.addEventListener("click", (event) => {
   if (event.target === dialog) dialog.close(); // click on the backdrop
 });
 
-async function findRecipes(another = false) {
+function inputIsReady() {
   if (state.mode === "describe" && state.brief.trim().length < MIN_BRIEF) {
     setFeedback("Describe in a few words what you would like to cook.", true);
     briefInput.focus();
-    return;
+    return false;
   }
   if (state.mode === "ingredients" && state.ingredients.length === 0) {
     setFeedback("Add at least one ingredient first.", true);
     input.focus();
+    return false;
+  }
+  return true;
+}
+
+class InputError extends Error {}
+
+// One POST with a timeout. Returns the parsed answer; throws InputError for a 422.
+async function postJSON(url, body, timeoutMs) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (response.status === 422) {
+    const detail = await response.json().catch(() => ({}));
+    const reason = Array.isArray(detail.detail) ? detail.detail[0]?.msg : "";
+    throw new InputError((reason || "Something in the form is not valid.").replace(/^Value error, /, ""));
+  }
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  if (!Array.isArray(data.recipes)) throw new Error("Unreadable answer");
+  return data;
+}
+
+function renderError(error) {
+  console.error(error);
+  if (error instanceof InputError) {
+    renderNotice("Please check your input.", error.message);
     return;
   }
-  if (!another) exclude = [];
-  resultsTitle.textContent = state.mode === "describe" ? "Your recipe." : "Recipes from your fridge.";
+  const preview = location.hostname.endsWith("github.io");
+  renderNotice(
+    "Recipes can’t be loaded right now.",
+    preview
+      ? "This preview shows the page only. Recipe search needs the Leftover server, which does not run here."
+      : "Try again in a minute."
+  );
+}
 
-  findButton.disabled = true;
-  findButton.classList.add("is-loading");
-  setFeedback("");
-  renderSkeletons();
-  results.scrollIntoView({ behavior: "smooth", block: "start" });
+function renderEmpty(data) {
+  if (data.failed) {
+    renderNotice("Recipes can’t be loaded right now.", data.message || "Try again in a minute.");
+  } else {
+    renderNotice(
+      "Nothing fits yet.",
+      data.message || "Add one or two more ingredients and try again.",
+      Array.isArray(data.also_need) ? data.also_need.slice(0, 3) : []
+    );
+  }
+}
 
-  const controller = new AbortController();
-  const ai = useAI();
-  tryAnotherButton.disabled = true;
-  const timer = setTimeout(() => controller.abort(), ai ? AI_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+// Local AI: always three different recipes.
+// Step 1: one short request plans three clearly different dishes (the AI sees all three at
+//         once, so they do not end up as the same stew under three names).
+// Step 2: the three recipes are written at the same time, each for its planned dish; every
+//         card appears as soon as its recipe is ready. If planning fails, each request gets
+//         its own direction ("slot") instead.
+async function planIdeas(request) {
+  const response = await fetch("/api/ai-ideas", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS)
+  });
+  if (response.status === 422) return { ideas: [] }; // the recipe requests will report it
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+async function findAIRecipes() {
+  const request = buildRequest();
+  // The cooking animation runs until the first recipe is ready; the finally below makes sure
+  // it is gone in every case (also after errors).
+  const hideCooking = Cooking
+    ? Cooking.showCooking({ ...AI_COOKING, target: recipeList })
+    : Object.assign(async () => {}, { setMessages() {} });
 
   try {
-    const response = await fetch(ai ? "/api/generate-ai" : "/api/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildRequest()),
-      signal: controller.signal
-    });
-    if (response.status === 422) {
-      const detail = await response.json().catch(() => ({}));
-      const reason = Array.isArray(detail.detail) ? detail.detail[0]?.msg : "";
-      renderNotice("Please check your input.", (reason || "Something in the form is not valid.").replace(/^Value error, /, ""));
+    const plan = await planIdeas(request);
+    if (plan.message && !(plan.ideas || []).length) {
+      await hideCooking();
+      renderNotice("Recipes can’t be loaded right now.", plan.message);
       return;
     }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const ideas = Array.isArray(plan.ideas) && plan.ideas.length === MAX_RECIPES ? plan.ideas : null;
+    if (ideas) hideCooking.setMessages(ideas.map((idea) => `Cooking up ${idea}…`));
 
-    const data = await response.json();
-    if (!Array.isArray(data.recipes)) throw new Error("Unreadable answer");
-
-    if (data.failed) {
-      renderNotice("Recipes can’t be loaded right now.", data.message || "Try again in a minute.");
-    } else if (data.recipes.length === 0) {
-      renderNotice(
-        "Nothing fits yet.",
-        data.message || "Add one or two more ingredients and try again.",
-        Array.isArray(data.also_need) ? data.also_need.slice(0, 3) : []
-      );
-    } else {
-      data.recipes.forEach((recipe) => {
-        if (recipe.ai && !exclude.includes(recipe.title)) exclude.push(recipe.title);
+    // The first finished recipe swaps the animation for the three recipe places.
+    let slotsReady = null;
+    const openSlots = () => {
+      slotsReady ??= hideCooking().then(() => {
+        recipeList.replaceChildren();
+        renderSlots(ideas);
       });
-      exclude = exclude.slice(-10);
-      renderRecipes(data.recipes, data.message);
-    }
-  } catch (error) {
-    console.error(error);
-    const preview = location.hostname.endsWith("github.io");
-    renderNotice(
-      "Recipes can’t be loaded right now.",
-      preview
-        ? "This preview shows the page only. Recipe search needs the Leftover server, which does not run here."
-        : "Try again in a minute."
+      return slotsReady;
+    };
+
+    const seen = new Set(exclude.map((title) => title.trim().toLowerCase()));
+    let shown = 0;
+    let empty = null;
+    let failure = null;
+
+    await Promise.all(
+      Array.from({ length: MAX_RECIPES }, async (_, slot) => {
+        const body = ideas ? { ...request, slot, dish: ideas[slot] } : { ...request, slot };
+        let data;
+        try {
+          data = await postJSON("/api/generate-ai", body, AI_TIMEOUT_MS);
+        } catch (error) {
+          failure ??= error;
+          return;
+        }
+        const recipe = data.recipes[0];
+        if (!recipe) {
+          empty ??= data;
+          return;
+        }
+        const key = recipe.title.trim().toLowerCase();
+        if (seen.has(key)) return; // the same dish twice: show it once
+        seen.add(key);
+        exclude.push(recipe.title);
+
+        await openSlots();
+        const card = recipeCard(recipe, slot);
+        const place = recipeList.querySelector(`.is-skeleton[data-slot="${slot}"]`)
+          || recipeList.querySelector(".is-skeleton");
+        if (place) place.replaceWith(card);
+        else recipeList.append(card);
+        shown += 1;
+        if (!recipe.image_url) paintPicture(recipe, card);
+        resultsLead.textContent = shown < MAX_RECIPES
+          ? `${shown} of ${MAX_RECIPES} recipes ready; the AI is still writing…`
+          : leadText(null);
+      })
     );
+
+    exclude = exclude.slice(-10);
+    await hideCooking();
+    recipeList.querySelectorAll(".recipe-card.is-skeleton").forEach((node) => node.remove());
+    recipeList.removeAttribute("aria-busy");
+
+    if (shown === 0) {
+      if (empty) renderEmpty(empty);
+      else throw failure || new Error("No recipe");
+      return;
+    }
+    resultsLead.textContent = shown < MAX_RECIPES
+      ? leadText(`The AI managed ${shown === 1 ? "one recipe" : `${shown} recipes`} this time.`)
+      : leadText(null);
+    resultsActions.hidden = false;
   } finally {
-    clearTimeout(timer);
+    await hideCooking();
+  }
+}
+
+let searching = false; // a double click must not start a second search
+
+async function findRecipes(another = false) {
+  if (searching || !inputIsReady()) return;
+  searching = true;
+  if (!another) exclude = [];
+  resultsTitle.textContent = state.mode === "describe" ? "Your recipes." : "Recipes from your fridge.";
+
+  findButton.disabled = true;
+  tryAnotherButton.disabled = true;
+  setFeedback("");
+  startResults();
+  results.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  try {
+    await findAIRecipes();
+  } catch (error) {
+    renderError(error);
+  } finally {
+    searching = false;
     tryAnotherButton.disabled = false;
     findButton.disabled = false;
-    findButton.classList.remove("is-loading");
   }
 }
 
@@ -797,4 +907,4 @@ knownNames = new Set(state.ingredients.map((item) => item.name)); // no pop-in o
 renderIngredients();
 renderServings();
 renderOptions();
-renderMode(); // also renders the source switch
+renderMode();
