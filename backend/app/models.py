@@ -22,11 +22,22 @@ class Appliance(str, Enum):  # FR-3
     blender = "blender"
 
 
+class Basic(str, Enum):  # FR-2, plus dried herbs and spices as one entry
+    oil = "oil"
+    salt = "salt"
+    sugar = "sugar"
+    pepper = "pepper"
+    flour = "flour"
+    butter = "butter"
+    vinegar = "vinegar"
+    water = "water"
+    spices = "spices"  # dried herbs, spices, baking powder and the like
+
+
 class Grocery(BaseModel):
     name: str = Field(min_length=1, max_length=50)
-    # FR-8/32/42 require quantity and unit. Optional until the frontend has the fields.
-    quantity: float | None = Field(default=None, gt=0)
-    unit: Unit | None = None
+    quantity: float = Field(gt=0)  # FR-6, FR-8, FR-32
+    unit: Unit  # FR-22, FR-42
     flagged: bool = False  # FR-7
 
 
@@ -105,11 +116,6 @@ class ImageResponse(BaseModel):
     message: str | None = None  # why there is no picture
 
 
-class Mode(str, Enum):
-    ingredients = "ingredients"  # cook from the user's list
-    describe = "describe"  # free text, e.g. "finger food for a birthday party"
-
-
 class RecipeStyle(str, Enum):
     easy = "easy"  # easy weeknight: one pan or pot, few steps
     gourmet = "gourmet"  # more ambitious, still doable at home
@@ -125,12 +131,15 @@ class Diet(str, Enum):
 
 
 class AIRequest(BaseModel):
-    """POST /api/generate-ai: one recipe written by the local AI."""
+    """POST /api/ai-ideas and /api/generate-ai: what the user has and wants."""
 
-    mode: Mode = Mode.ingredients
     groceries: list[Grocery] = Field(default=[], max_length=30)
-    brief: str = Field(default="", max_length=500)
-    servings: int = Field(default=2, ge=1, le=20)
+    # The kitchen of the first step (FR-1 to FR-3). None = not sent: then all count as selected.
+    basics: list[Basic] | None = None
+    appliances: list[Appliance] | None = None
+    # Optional wish ("for a birthday party"); never allows other ingredients.
+    brief: str = Field(default="", max_length=300)
+    servings: int = Field(default=1, ge=1, le=6)  # FR-43, FR-44
     style: RecipeStyle = RecipeStyle.easy
     diets: list[Diet] = []
     quick: bool = False  # at most 30 minutes
@@ -138,14 +147,11 @@ class AIRequest(BaseModel):
     exclude: list[str] = Field(default=[], max_length=10)  # titles of earlier answers
     slot: int | None = Field(default=None, ge=0, le=2)  # which of the 3 parallel ideas
     dish: str | None = Field(default=None, max_length=120)  # write exactly this dish (from /ideas)
-    appliances: list[Appliance] | None = None
 
     @model_validator(mode="after")
-    def needs_input(self):
-        if self.mode == Mode.ingredients and not self.groceries:
+    def needs_groceries(self):  # FR-30
+        if not self.groceries:
             raise ValueError("Add at least one ingredient.")
-        if self.mode == Mode.describe and len(self.brief.strip()) < 8:
-            raise ValueError("Describe in a few words what you would like to cook.")
         return self
 
 
@@ -154,3 +160,4 @@ class IdeasResponse(BaseModel):
 
     ideas: list[str] = []  # empty: the page falls back to three independent requests
     message: str | None = None
+    also_need: list[str] = []  # no plan fits: what the dishes the AI had in mind also need

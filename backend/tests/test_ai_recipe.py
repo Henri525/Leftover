@@ -5,16 +5,25 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from app.models import AIRequest
+from app.models import AIRequest, Appliance
 from app.services import ai_recipe
+
+# What the user has, unless a test says otherwise: enough for every test recipe.
+HAVE = {"eggs": (6, "piece"), "egg": (6, "piece"), "rice": (500, "g"), "spinach": (200, "g")}
+
+
+def grocery(name, flagged=False, quantity=None, unit=None):
+    default = HAVE.get(name, (1000, "g"))
+    return {
+        "name": name,
+        "quantity": quantity or default[0],
+        "unit": unit or default[1],
+        "flagged": flagged,
+    }
 
 
 def request(*groceries, flagged=(), **kwargs):
-    return AIRequest(groceries=[{"name": g, "flagged": g in flagged} for g in groceries], **kwargs)
-
-
-def describe(brief, **kwargs):
-    return AIRequest(mode="describe", brief=brief, **kwargs)
+    return AIRequest(groceries=[grocery(g, g in flagged) for g in groceries], **kwargs)
 
 
 def answer(title, *ingredients, minutes=20, calories=450, carbs=40, servings=2, steps=None):
@@ -29,7 +38,8 @@ def answer(title, *ingredients, minutes=20, calories=450, carbs=40, servings=2, 
         "ingredients": [
             {"component": "Main", "name": n, "amount": a, "unit": u} for n, a, u in ingredients
         ],
-        "steps": steps or [{"title": "Cook", "text": "Cook it in a pan for 10 minutes.", "minutes": 10}],
+        "steps": steps
+        or [{"title": "Cook", "text": "Cook it in a pan for 10 minutes.", "minutes": 10}],
         "tips": ["Use cold rice so it does not get mushy."],
         "chef_note": "Swap spinach for kale if you like.",
         "prep_minutes": 5,
@@ -48,7 +58,9 @@ FRIED_RICE = answer(
     ("vegetable oil", 1, "tbsp"),
     ("salt", 0.5, "tsp"),
 )
-WITH_SOY = answer("Soy Fried Rice", ("egg", 2, "piece"), ("rice", 300, "g"), ("soy sauce", 2, "tbsp"))
+WITH_SOY = answer(
+    "Soy Fried Rice", ("egg", 2, "piece"), ("rice", 300, "g"), ("soy sauce", 2, "tbsp")
+)
 
 
 def run(req, *answers):
@@ -71,28 +83,44 @@ def run(req, *answers):
 # --- request -------------------------------------------------------------------------
 
 
-def test_request_needs_ingredients_or_a_description():
+def test_request_needs_groceries_with_quantity_and_unit():  # FR-8, FR-30, FR-32, FR-42
     with pytest.raises(ValidationError):
-        AIRequest(mode="ingredients", groceries=[])
+        AIRequest(groceries=[])
     with pytest.raises(ValidationError):
-        AIRequest(mode="describe", brief="food")
-    assert describe("Finger food for a birthday party").brief
+        AIRequest(groceries=[{"name": "eggs"}])
+    with pytest.raises(ValidationError):
+        AIRequest(groceries=[{"name": "eggs", "quantity": 0, "unit": "piece"}])
+    with pytest.raises(ValidationError):
+        AIRequest(groceries=[{"name": "eggs", "quantity": 2, "unit": "dozen"}])
+    assert request("eggs").groceries[0].quantity == 6
+
+
+def test_servings_from_1_to_6_default_1():  # FR-43, FR-44
+    assert request("eggs").servings == 1
+    assert request("eggs", servings=6).servings == 6
+    with pytest.raises(ValidationError):
+        request("eggs", servings=7)
 
 
 # --- prompt --------------------------------------------------------------------------
 
 
-def test_ingredient_prompt_names_groceries_pantry_and_flagged():
-    prompt = ai_recipe.build_prompt(request("eggs", "rice", "spinach", flagged=("spinach",)))
-    assert "eggs, rice, spinach" in prompt
-    assert "Must use: spinach" in prompt
+def test_prompt_names_groceries_amounts_basics_appliances_and_flagged():
+    req = request("eggs", "rice", "spinach", flagged=("spinach",), basics=["salt", "oil"],
+                  appliances=["stove", "pan"])  # fmt: skip
+    prompt = ai_recipe.build_prompt(req)
+    assert "eggs (6 piece), rice (500 g), spinach (200 g)" in prompt
+    assert "at least one of these, they go off soon: spinach" in prompt
+    assert "basics the user has: oil and salt." in prompt
+    assert "Appliances the user has: stove, pan." in prompt
+    assert "There is no oven" in prompt
     assert "at least 2" in prompt
 
 
-def test_describe_prompt_contains_the_wish_and_no_pantry_rule():
-    prompt = ai_recipe.build_prompt(describe("Finger food for a birthday party with 10 guests"))
-    assert "birthday party with 10 guests" in prompt
-    assert "Use only the user's ingredients" not in prompt
+def test_wish_ends_up_in_the_prompt_but_does_not_loosen_the_rules():
+    prompt = ai_recipe.build_prompt(request("eggs", "rice", brief="for a birthday party"))
+    assert "for a birthday party" in prompt
+    assert "Use only the user's ingredients" in prompt
 
 
 def test_options_end_up_in_the_prompt():
@@ -107,24 +135,30 @@ def test_options_end_up_in_the_prompt():
     assert "Spinach Egg Fried Rice" in prompt
 
 
-def test_pantry_follows_the_diet():
+def test_pantry_follows_the_selection_and_the_diet():
     assert "butter" not in ai_recipe.pantry_text(request("eggs", diets=["dairy-free"]))
     assert "flour" not in ai_recipe.pantry_text(request("eggs", diets=["gluten-free"]))
     assert "butter" in ai_recipe.pantry_text(request("eggs"))
+    assert ai_recipe.pantry_text(request("eggs", basics=["salt"])) == "salt"
+    assert ai_recipe.pantry_text(request("eggs", basics=[])) == "none"
 
 
 # --- checks --------------------------------------------------------------------------
 
 
-def test_check_finds_extras_and_uses():
+def test_check_finds_extras_and_uses():  # FR-11
     result = ai_recipe.check(WITH_SOY, request("eggs", "rice", "spinach"))
     assert result.uses == ["eggs", "rice"]
     assert result.extras == ["soy sauce"]
     assert not result.ok
 
 
-def test_describe_mode_allows_any_ingredient():
-    assert ai_recipe.check(WITH_SOY, describe("Quick fried rice for two")).ok
+def test_only_selected_basics_are_free():  # FR-2, FR-11
+    no_oil = request("eggs", "rice", "spinach", basics=["salt"])
+    assert ai_recipe.check(FRIED_RICE, no_oil).extras == ["vegetable oil"]
+    spices = answer("Spiced Rice", ("rice", 200, "g"), ("eggs", 2, "piece"), ("paprika", 1, "tsp"))
+    assert ai_recipe.check(spices, request("eggs", "rice", basics=["spices"])).ok
+    assert not ai_recipe.check(spices, request("eggs", "rice", basics=["salt"])).ok
 
 
 @pytest.mark.parametrize(
@@ -146,17 +180,21 @@ def test_describe_mode_allows_any_ingredient():
     ],
 )  # fmt: skip
 def test_diet_words(diet, name, breaks):
-    recipe = answer("Test", (name, 1, "piece"))
-    result = ai_recipe.check(recipe, describe("Something tasty please", diets=[diet]))
+    recipe = answer("Test", (name, 100, "g"))
+    result = ai_recipe.check(
+        recipe, AIRequest(groceries=[grocery(name, quantity=1000, unit="g")], diets=[diet])
+    )
     assert result.ok is not breaks
 
 
 def test_keto_and_calorie_and_time_limits():
-    req = describe("Dinner for two people", diets=["keto"], max_calories=500, quick=True)
-    too_much = answer("Pasta", ("pasta", 200, "g"), carbs=60, calories=800, minutes=45)
+    req = request("pasta", "eggs", diets=["keto"], max_calories=500, quick=True)
+    too_much = answer("Pasta", ("pasta", 200, "g"), ("eggs", 1, "piece"), carbs=60, calories=800,
+                      minutes=45)  # fmt: skip
     problems = " ".join(ai_recipe.check(too_much, req).problems)
     assert "keto" in problems and "800 kcal" in problems and "45 minutes" in problems
-    fine = answer("Omelette", ("eggs", 3, "piece"), carbs=5, calories=400, minutes=15)
+    fine = answer("Omelette", ("eggs", 3, "piece"), ("pasta", 50, "g"), carbs=5, calories=400,
+                  minutes=15)  # fmt: skip
     assert ai_recipe.check(fine, req).ok
 
 
@@ -165,10 +203,62 @@ def test_same_dish_as_before_is_refused():
     assert not ai_recipe.check(FRIED_RICE, req).ok
 
 
-def test_flagged_grocery_must_be_used():
-    req = request("eggs", "rice", "spinach", flagged=("spinach",))
-    no_spinach = answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 300, "g"))
-    assert "spinach" in " ".join(ai_recipe.check(no_spinach, req).problems)
+def test_at_least_one_flagged_grocery_is_used():  # FR-13
+    req = request("eggs", "rice", "spinach", flagged=("spinach", "eggs"))
+    no_flagged = answer("Plain Rice", ("rice", 300, "g"), ("salt", 1, "tsp"))
+    req_one = request("rice", "eggs", "spinach", flagged=("spinach", "eggs"))
+    assert "use at least one" in " ".join(ai_recipe.check(no_flagged, req_one).problems)
+    egg_rice = answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 300, "g"))
+    assert ai_recipe.check(egg_rice, req).ok  # eggs is flagged, spinach is not needed too
+
+
+def test_more_than_the_user_has_is_refused():  # FR-20
+    req = AIRequest(groceries=[grocery("eggs", quantity=2), grocery("rice")])
+    four_eggs = answer("Egg Rice", ("eggs", 4, "piece"), ("rice", 300, "g"))
+    problems = " ".join(ai_recipe.check(four_eggs, req).problems)
+    assert "uses 4 piece eggs, but the user has only 2 piece" in problems
+
+
+def test_amounts_of_one_grocery_are_added_up():
+    req = AIRequest(groceries=[grocery("eggs", quantity=3), grocery("rice")])
+    split = answer("Egg Rice", ("eggs", 2, "piece"), ("egg", 2, "piece"), ("rice", 100, "g"))
+    assert not ai_recipe.check(split, req).ok
+
+
+def test_amounts_are_converted_between_g_and_kg_and_ml_and_l():  # FR-45
+    req = AIRequest(groceries=[grocery("rice", quantity=0.5, unit="kg"),
+                               grocery("milk", quantity=1, unit="l")])  # fmt: skip
+    fits = answer("Rice Pudding", ("rice", 400, "g"), ("milk", 800, "ml"))
+    assert ai_recipe.check(fits, req).ok
+    too_much = answer("Rice Pudding", ("rice", 600, "g"), ("milk", 2, "l"))
+    problems = " ".join(ai_recipe.check(too_much, req).problems)
+    assert "uses 0.6 kg rice" in problems and "uses 2 l milk" in problems
+
+
+def test_a_different_kind_of_unit_must_be_rewritten():
+    req = AIRequest(groceries=[grocery("eggs", quantity=4), grocery("rice")])
+    in_grams = answer("Egg Rice", ("eggs", 120, "g"), ("rice", 100, "g"))
+    assert "Give eggs in piece" in " ".join(ai_recipe.check(in_grams, req).problems)
+
+
+def test_amounts_of_basics_are_not_checked():  # FR-29
+    lots_of_oil = answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 100, "g"), ("oil", 500, "ml"))
+    assert ai_recipe.check(lots_of_oil, request("eggs", "rice")).ok
+
+
+def test_appliances_are_read_from_the_steps():  # FR-17, D-7
+    steps = [{"title": "Fry", "text": "Fry the eggs in a pan over medium heat.", "minutes": 5},
+             {"title": "Bake", "text": "Bake in the oven at 200 °C for 20 minutes.", "minutes": 20}]  # fmt: skip
+    recipe = dict(answer("Egg Bake", ("eggs", 2, "piece")), appliances=["stove"], steps=steps)
+    assert ai_recipe.needed_appliances(recipe) == [Appliance.stove, Appliance.oven, Appliance.pan]
+
+
+def test_appliance_the_user_has_not_selected_is_refused():  # FR-12
+    req = request("eggs", "rice", appliances=["stove", "pan"])
+    steps = [{"title": "Bake", "text": "Bake the rice cakes in the oven.", "minutes": 20}]
+    baked = dict(answer("Rice Cakes", ("eggs", 2, "piece"), ("rice", 200, "g")), steps=steps)
+    assert "needs oven" in " ".join(ai_recipe.check(baked, req).problems)
+    assert ai_recipe.check(answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 200, "g")), req).ok
 
 
 # --- whole flow ----------------------------------------------------------------------
@@ -189,13 +279,10 @@ def test_good_answer_becomes_a_rich_recipe():
     assert recipe.image_url is None
 
 
-def test_describe_mode_takes_servings_from_the_answer():
-    party = answer("Mini Quiches", ("eggs", 6, "piece"), ("flour", 200, "g"), servings=10)
-    response, _ = run(describe("Finger food for a party with 10 guests"), party)
-    recipe = response.recipes[0]
-    assert recipe.servings == 10
-    assert recipe.uses == []
-    assert not any(i.pantry for i in recipe.ingredients)
+def test_recipe_is_written_for_the_chosen_servings():
+    response, calls = run(request("eggs", "rice", "spinach", servings=3), FRIED_RICE)
+    assert response.recipes[0].servings == 3
+    assert "Servings: 3." in calls[0][-1]["content"]
 
 
 def test_broken_rule_gets_one_retry_with_feedback():
@@ -213,9 +300,16 @@ def test_gives_up_after_the_retry():
     assert response.also_need == ["soy sauce"]
 
 
+def test_too_little_of_a_grocery_gets_its_own_message():
+    req = AIRequest(groceries=[grocery("eggs", quantity=1), grocery("rice")])
+    greedy = answer("Egg Rice", ("eggs", 3, "piece"), ("rice", 100, "g"))
+    response, _ = run(req, greedy, greedy)
+    assert response.message.startswith("The AI needed more of eggs than you have")
+
+
 def test_settings_that_cannot_be_met_get_their_own_message():
     meat = answer("Chicken Wrap", ("chicken", 200, "g"))
-    response, _ = run(describe("A quick lunch for one", diets=["vegetarian"]), meat, meat)
+    response, _ = run(request("chicken", diets=["vegetarian"]), meat, meat)
     assert response.message == ai_recipe.NO_FITTING_RECIPE
 
 
@@ -251,7 +345,7 @@ def test_messy_answer_is_cleaned_up():
     )
     req = request("eggs", "rice", "spinach")
     recipe = ai_recipe.to_recipe(messy, req, ai_recipe.check(messy, req))
-    assert [a.value for a in recipe.appliances] == ["pan"]
+    assert [a.value for a in recipe.appliances] == ["stove", "pan"]
     assert recipe.steps == ["Just a plain string step."]
     assert recipe.nutrition is None
     assert recipe.difficulty is None
@@ -309,56 +403,93 @@ def test_grocery_words_do_not_make_titles_similar():
     assert ai_recipe.too_similar("Spinach Rice Soup", "Creamy Rice and Spinach Soup", ignore)
 
 
-def ideas(*pairs):
-    return {"ideas": [{"title": t, "kind": k} for t, k in pairs]}
+def ideas(*pairs, needs=("eggs", "rice")):
+    return {"ideas": [{"title": t, "kind": k, "ingredients": list(needs)} for t, k in pairs]}
 
 
 def test_pick_ideas_keeps_three_different_dishes():
     req = request("eggs", "rice", "spinach")
     answer = ideas(("Spinach Egg Fried Rice", "pan dish"), ("Spinach Rice Soup", "soup"),
                    ("Baked Spinach Rice Cakes", "bake"))  # fmt: skip
-    assert ai_recipe.pick_ideas(answer, req) == [
+    assert ai_recipe.pick_ideas(answer, req).ideas == [
         "Spinach Egg Fried Rice", "Spinach Rice Soup", "Baked Spinach Rice Cakes"
     ]  # fmt: skip
 
 
 def test_pick_ideas_refuses_the_same_dish_twice():
-    req = describe("Something cozy for a winter evening")
+    req = request("eggs", "rice", "spinach")
     answer = ideas(("Vegan Cozy Winter Stew", "stew"), ("Cozy Vegan Winter Stew", "stew"),
                    ("Winter Soup", "soup"))  # fmt: skip
-    assert ai_recipe.pick_ideas(answer, req) == []
+    assert ai_recipe.pick_ideas(answer, req).ideas == ["Vegan Cozy Winter Stew", "Winter Soup"]
 
 
-def test_pick_ideas_refuses_three_of_the_same_kind_in_ingredient_mode():
+def test_pick_ideas_refuses_three_of_the_same_kind():
     req = request("eggs", "rice", "spinach")
-    answer = ideas(("Egg Rice Stew", "stew"), ("Spinach Stew", "stew"), ("Rice Stew", "stew"))
-    assert ai_recipe.pick_ideas(answer, req) == []
+    answer = ideas(("Egg Rice Stew", "stew"), ("Spinach Curry", "stew"), ("Rice Congee", "stew"))
+    plan = ai_recipe.pick_ideas(answer, req)
+    assert len(plan.ideas) == 1 and "same kind" in plan.problems[0]
 
 
 def test_pick_ideas_skips_earlier_dishes():
     req = request("eggs", "rice", "spinach", exclude=["Spinach Egg Fried Rice"])
     answer = ideas(("Egg Fried Rice with Spinach", "pan dish"), ("Spinach Rice Soup", "soup"),
                    ("Baked Rice Cakes", "bake"))  # fmt: skip
-    assert ai_recipe.pick_ideas(answer, req) == []
+    assert ai_recipe.pick_ideas(answer, req).ideas == ["Spinach Rice Soup", "Baked Rice Cakes"]
 
 
-def test_plan_ideas_retries_once_then_gives_up():
-    same = ideas(("Stew", "stew"), ("Stew", "stew"), ("Stew", "stew"))
-    good = ideas(("Fried Rice", "pan dish"), ("Rice Soup", "soup"), ("Rice Bake", "bake"))
-    queue, calls = [same, good], []
+def test_pick_ideas_refuses_dishes_that_need_more_than_the_fridge():  # D-6
+    req = request("eggs", "chicken", "tomatoes", "cheese")
+    answer = {"ideas": [
+        {"title": "Chicken Fajitas", "kind": "pan dish",
+         "ingredients": ["chicken", "tortillas", "sour cream", "tomatoes"]},
+        {"title": "Tomato Basil Omelette", "kind": "pan dish",
+         "ingredients": ["eggs", "tomatoes", "fresh basil"]},
+        {"title": "Cheesy Chicken Skillet", "kind": "pan dish",
+         "ingredients": ["chicken", "cheese", "tomatoes", "salt", "paprika"]},
+    ]}  # fmt: skip
+    plan = ai_recipe.pick_ideas(answer, req)
+    assert plan.ideas == ["Cheesy Chicken Skillet"]
+    assert plan.extras == ["tortillas", "sour cream", "fresh basil"]
+
+
+def test_pick_ideas_refuses_oven_dishes_without_an_oven():
+    req = request("eggs", "rice", appliances=["stove", "pan", "pot"])
+    answer = ideas(("Egg Fried Rice", "pan dish"), ("Rice Soup", "soup"),
+                   ("Baked Rice Cakes", "bake"))  # fmt: skip
+    plan = ai_recipe.pick_ideas(answer, req)
+    assert plan.ideas == ["Egg Fried Rice", "Rice Soup"]
+    assert "needs an oven" in plan.problems[0]
+
+
+def run_plan(req, *answers):
+    queue, calls = list(answers), []
 
     async def fake_chat(messages, schema=None):
-        calls.append(schema)
+        calls.append(messages)
         return queue.pop(0)
 
     original = ai_recipe._chat
     ai_recipe._chat = fake_chat
     try:
-        result = asyncio.run(ai_recipe.plan_ideas(request("eggs", "rice")))
+        return asyncio.run(ai_recipe.plan_ideas(req)), calls
     finally:
         ai_recipe._chat = original
-    assert result == ["Fried Rice", "Rice Soup", "Rice Bake"]
-    assert calls == [ai_recipe.IDEAS_SCHEMA, ai_recipe.IDEAS_SCHEMA]
+
+
+def test_plan_ideas_retries_once_with_the_reasons():
+    same = ideas(("Stew", "stew"), ("Stew", "stew"), ("Stew", "stew"))
+    good = ideas(("Fried Rice", "pan dish"), ("Rice Soup", "soup"), ("Rice Bake", "bake"))
+    plan, calls = run_plan(request("eggs", "rice"), same, good)
+    assert plan.ideas == ["Fried Rice", "Rice Soup", "Rice Bake"]
+    assert len(calls) == 2
+    assert "same dish" in calls[1][-1]["content"]
+
+
+def test_plan_ideas_keeps_the_better_try_and_what_was_missing():
+    fajitas = {"ideas": [{"title": "Fajitas", "kind": "pan dish", "ingredients": ["tortillas"]}]}
+    plan, calls = run_plan(request("eggs", "rice"), fajitas, fajitas)
+    assert plan.ideas == [] and plan.extras == ["tortillas"]
+    assert len(calls) == ai_recipe.TRIES
 
 
 def test_recipe_prompt_names_the_planned_dish():

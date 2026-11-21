@@ -1,10 +1,14 @@
-"""Pantry basics: things we assume every kitchen has, so recipes may use them freely.
+"""Kitchen basics (SRD FR-2, FR-11, FR-29).
 
-Salt, pepper, sugar, oil, flour, butter, vinegar, water (SRD FR-2) plus dried spices
-and seasonings. Everything else a recipe needs must be on the user's list (FR-11).
+The user selects in the first step which basics they have: oil, salt, sugar, pepper, flour,
+butter, vinegar, water (FR-2) and, as a ninth entry, dried herbs and spices. A recipe may
+use a selected basic freely; its amount is not checked (FR-29). Everything else a recipe
+needs must be on the user's grocery list (FR-11).
 """
 
 import re
+
+from app.models import Basic
 
 # Words that describe a basic without changing what it is ("kosher salt", "extra virgin olive oil").
 MODIFIERS = {
@@ -14,30 +18,57 @@ MODIFIERS = {
     "unsalted", "virgin", "warm", "white",
 }  # fmt: skip
 
-# What is left after removing the modifiers must be exactly one of these.
-BASICS = {
-    # the eight basics of FR-2
-    "salt", "pepper", "salt pepper", "black pepper", "peppercorn", "black peppercorn",
-    "sugar", "brown sugar", "cane sugar", "caster sugar",
-    "oil", "olive oil", "vegetable oil", "canola oil", "sunflower oil", "rapeseed oil",
-    "flour", "wheat flour",
-    "butter",
-    "vinegar", "wine vinegar", "red wine vinegar", "apple cider vinegar", "cider vinegar",
-    "balsamic vinegar", "water",
-    # baking basics that sit next to the flour
-    "baking powder", "baking soda", "bicarbonate soda", "vanilla", "vanilla extract",
-    # dried spices and seasonings
+SPICES = {
     "allspice", "basil", "bay leaf", "bay leave", "cardamom", "cayenne", "cayenne pepper",
     "chili flake", "chili powder", "chilli flake", "chilli powder", "cinnamon", "clove",
     "coriander", "cumin", "curry powder", "garlic powder", "ginger", "herb", "italian seasoning",
     "marjoram", "nutmeg", "onion powder", "oregano", "paprika", "red pepper flake", "rosemary",
     "sage", "seasoning", "smoked paprika", "spice", "thyme", "turmeric",
+    # baking basics that sit next to the spices
+    "baking powder", "baking soda", "bicarbonate soda", "vanilla", "vanilla extract",
 }  # fmt: skip
 
-# Herbs and roots count as pantry only when dried or ground, not fresh.
+# What is left after removing the modifiers -> the basics it needs.
+BASICS: dict[str, tuple[Basic, ...]] = {
+    **{name: (Basic.salt,) for name in ("salt",)},
+    "salt pepper": (Basic.salt, Basic.pepper),
+    **{
+        name: (Basic.pepper,)
+        for name in ("pepper", "black pepper", "peppercorn", "black peppercorn")
+    },
+    **{name: (Basic.sugar,) for name in ("sugar", "brown sugar", "cane sugar", "caster sugar")},
+    **{
+        name: (Basic.oil,)
+        for name in (
+            "oil",
+            "olive oil",
+            "vegetable oil",
+            "canola oil",
+            "sunflower oil",
+            "rapeseed oil",
+        )
+    },
+    **{name: (Basic.flour,) for name in ("flour", "wheat flour")},
+    "butter": (Basic.butter,),
+    **{
+        name: (Basic.vinegar,)
+        for name in (
+            "vinegar",
+            "wine vinegar",
+            "red wine vinegar",
+            "apple cider vinegar",
+            "cider vinegar",
+            "balsamic vinegar",
+        )
+    },
+    "water": (Basic.water,),
+    **{name: (Basic.spices,) for name in SPICES},
+}
+
+# Herbs and roots count as basics only when dried or ground, not fresh.
 ONLY_DRIED = {"basil", "coriander", "ginger", "rosemary", "sage", "thyme", "marjoram", "oregano"}
 
-SPICE_AISLE = "spices and seasonings"
+ALL_BASICS = frozenset(Basic)
 
 
 def _singular(word: str) -> str:
@@ -50,13 +81,16 @@ def _singular(word: str) -> str:
     return word
 
 
-def is_pantry(name: str, aisle: str | None = None) -> bool:
-    """True if the ingredient is a pantry basic. `aisle` is an optional supermarket aisle."""
+def basics_of(name: str) -> tuple[Basic, ...]:
+    """The basics an ingredient name stands for, or () if it is no basic."""
     words = [_singular(w) for w in re.findall(r"[a-z]+", name.lower())]
     core = " ".join(w for w in words if w not in MODIFIERS)
+    if core in ONLY_DRIED and "dried" not in words and "ground" not in words:
+        return ()
+    return BASICS.get(core, ())
 
-    if core in ONLY_DRIED:
-        return "dried" in words or "ground" in words
-    if core in BASICS:
-        return True
-    return (aisle or "").strip().lower() == SPICE_AISLE
+
+def is_pantry(name: str, selected: frozenset[Basic] | set[Basic] | None = None) -> bool:
+    """True if the ingredient is a basic the user has selected (all basics if None)."""
+    needs = basics_of(name)
+    return bool(needs) and set(needs) <= set(ALL_BASICS if selected is None else selected)

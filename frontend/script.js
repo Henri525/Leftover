@@ -1,14 +1,30 @@
-// Leftover: the page keeps the ingredient list or a description, asks the local AI for three
-// different recipes (POST /api/ai-ideas, then /api/generate-ai) and shows them.
+// Leftover: step 1 of every visit is the kitchen (basics and appliances, remembered on this
+// device); step 2 is the grocery list with quantity and unit. The page asks the local AI for
+// three different recipes (POST /api/ai-ideas, then /api/generate-ai) and shows them.
 
 const MAX_RECIPES = 3;
-const MAX_SERVINGS = 6;
-const AI_TIMEOUT_MS = 620000; // a local model can need minutes (two tries of up to 300 s each)
-const IMAGE_TIMEOUT_MS = 320000; // the picture comes after the recipe and can take longer
-const MODES = ["ingredients", "describe"];
+const MAX_SERVINGS = 6; // FR-43
+const DEFAULT_SERVINGS = 1; // FR-44
+// The server waits at most 60 s for one answer and retries only within 30 s (SDD AD-4).
+const AI_TIMEOUT_MS = 100000;
+const IMAGE_TIMEOUT_MS = 30000;
 const STYLES = ["easy", "gourmet"];
 const DIETS = ["vegan", "vegetarian", "gluten-free", "dairy-free", "keto", "low-carb"];
-const MIN_BRIEF = 8;
+const UNITS = ["piece", "g", "kg", "ml", "l"]; // FR-22
+const BASICS = [
+  ["oil", "Oil"], ["salt", "Salt"], ["sugar", "Sugar"], ["pepper", "Pepper"], ["flour", "Flour"],
+  ["butter", "Butter"], ["vinegar", "Vinegar"], ["water", "Water"], ["spices", "Dried herbs & spices"]
+]; // FR-2
+const APPLIANCES = [
+  ["stove", "Stove"], ["oven", "Oven"], ["microwave", "Microwave"], ["pan", "Pan"], ["pot", "Pot"],
+  ["blender", "Blender"]
+]; // FR-3
+// Preselected at the first visit: what most kitchens have.
+const DEFAULT_KITCHEN = {
+  basics: BASICS.map(([key]) => key),
+  appliances: ["stove", "oven", "pan", "pot"]
+};
+const KITCHEN_KEY = "leftover.kitchen"; // localStorage: remembered on this device (FR-50)
 const PROVIDER_SITES = { Pixabay: "https://pixabay.com", Pexels: "https://www.pexels.com" };
 
 // Texts for the cooking animation (leftover-cooking.js) while recipes load.
@@ -25,14 +41,26 @@ const AI_COOKING = {
 };
 const Cooking = window.LeftoverAnimations; // undefined if leftover-cooking.js is missing
 const VISIT_KEY = "leftover.visit";
+// Quick add: name and the unit it is usually counted in.
 const SUGGESTIONS = [
-  "eggs", "spinach", "rice", "tomatoes", "cheese", "chicken",
-  "potatoes", "pasta", "onion", "milk", "mushrooms", "carrots"
+  ["eggs", "piece"], ["spinach", "g"], ["rice", "g"], ["tomatoes", "piece"], ["cheese", "g"],
+  ["chicken", "g"], ["potatoes", "piece"], ["pasta", "g"], ["onion", "piece"], ["milk", "ml"],
+  ["mushrooms", "g"], ["carrots", "piece"]
 ];
 const SUGGESTIONS_SHOWN = 6;
 
 const form = document.querySelector("#ingredient-form");
 const input = document.querySelector("#ingredient-input");
+const quantityInput = document.querySelector("#quantity-input");
+const unitInput = document.querySelector("#unit-input");
+const addButton = form.querySelector(".add-button");
+const setupPanel = document.querySelector("#setup-panel");
+const cookStep = document.querySelector("#cook-step");
+const basicsList = document.querySelector("#basics-list");
+const appliancesList = document.querySelector("#appliances-list");
+const setupDoneButton = document.querySelector("#setup-done");
+const kitchenText = document.querySelector("#kitchen-text");
+const changeKitchenButton = document.querySelector("#change-kitchen");
 const suggestionList = document.querySelector("#suggestion-list");
 const chipList = document.querySelector("#ingredient-list");
 const emptyState = document.querySelector("#empty-state");
@@ -49,12 +77,8 @@ const recipeList = document.querySelector("#recipe-list");
 const resultsTitle = document.querySelector("#results-title");
 const resultsActions = document.querySelector("#results-actions");
 const tryAnotherButton = document.querySelector("#try-another");
-const ingredientsPanel = document.querySelector("#ingredients-panel");
-const describePanel = document.querySelector("#describe-panel");
 const briefInput = document.querySelector("#brief");
-const aiOptions = document.querySelector("#ai-options");
 const calorieInput = document.querySelector("#max-calories");
-const pantryNote = document.querySelector(".pantry-note");
 const photoNote = document.querySelector("#photo-note");
 const dialog = document.querySelector("#recipe-dialog");
 const sheetContent = document.querySelector("#sheet-content");
@@ -62,14 +86,20 @@ const sheetContent = document.querySelector("#sheet-content");
 /* ---------- State of this visit (kept until the tab closes) ---------- */
 
 const state = {
-  ingredients: [],
-  servings: 2,
-  mode: "ingredients", // or "describe" (local AI only)
-  brief: "",
+  ingredients: [], // { name, quantity, unit, flagged }
+  servings: DEFAULT_SERVINGS,
+  brief: "", // optional wish, e.g. "for a birthday party"
   style: "easy",
   quick: false,
   diets: [],
-  maxCalories: null
+  maxCalories: null,
+  setupDone: false // step 1 done in this visit (FR-1)
+};
+
+// Basics and appliances: remembered on this device, not only for the visit (FR-50).
+const kitchen = {
+  basics: [...DEFAULT_KITCHEN.basics],
+  appliances: [...DEFAULT_KITCHEN.appliances]
 };
 
 // Titles the AI already suggested for the current inputs ("Try another recipe").
@@ -82,10 +112,15 @@ function loadVisit() {
     if (Array.isArray(saved.ingredients)) {
       state.ingredients = saved.ingredients
         .filter((item) => item && typeof item.name === "string" && item.name)
-        .map((item) => ({ name: item.name.slice(0, 50), flagged: Boolean(item.flagged) }));
+        .map((item) => ({
+          name: item.name.slice(0, 50),
+          quantity: typeof item.quantity === "number" ? item.quantity : null,
+          unit: UNITS.includes(item.unit) ? item.unit : "",
+          flagged: Boolean(item.flagged)
+        }));
     }
-    if (MODES.includes(saved.mode)) state.mode = saved.mode;
-    if (typeof saved.brief === "string") state.brief = saved.brief.slice(0, 500);
+    if (typeof saved.brief === "string") state.brief = saved.brief.slice(0, 300);
+    state.setupDone = saved.setupDone === true;
     if (STYLES.includes(saved.style)) state.style = saved.style;
     state.quick = saved.quick === true;
     if (Array.isArray(saved.diets)) state.diets = saved.diets.filter((d) => DIETS.includes(d));
@@ -103,6 +138,30 @@ function saveVisit() {
     sessionStorage.setItem(VISIT_KEY, JSON.stringify(state));
   } catch (error) {
     // The list still works for this page view.
+  }
+}
+
+function loadKitchen() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KITCHEN_KEY));
+    if (!saved) return;
+    const keys = (list) => list.map(([key]) => key);
+    if (Array.isArray(saved.basics)) {
+      kitchen.basics = saved.basics.filter((key) => keys(BASICS).includes(key));
+    }
+    if (Array.isArray(saved.appliances)) {
+      kitchen.appliances = saved.appliances.filter((key) => keys(APPLIANCES).includes(key));
+    }
+  } catch (error) {
+    // Storage blocked or broken data: keep the defaults.
+  }
+}
+
+function saveKitchen() {
+  try {
+    localStorage.setItem(KITCHEN_KEY, JSON.stringify(kitchen));
+  } catch (error) {
+    // The selection still works for this visit.
   }
 }
 
@@ -131,25 +190,123 @@ function setFeedback(text, isError = false) {
   if (text) feedback.classList.add("is-fresh");
 }
 
-/* ---------- Ingredient list ---------- */
+/* ---------- Step 1: kitchen basics and appliances ---------- */
+
+function toggleList(list, options, selected) {
+  list.replaceChildren();
+  options.forEach(([key, label]) => {
+    const item = el("li");
+    const button = el("button", "toggle-chip", label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(selected.includes(key)));
+    button.addEventListener("click", () => {
+      const index = selected.indexOf(key);
+      if (index === -1) selected.push(key);
+      else selected.splice(index, 1);
+      button.setAttribute("aria-pressed", String(index === -1));
+    });
+    item.append(button);
+    list.append(item);
+  });
+}
+
+function labels(options, selected) {
+  return options.filter(([key]) => selected.includes(key)).map(([, label]) => label.toLowerCase());
+}
+
+function renderKitchen() {
+  toggleList(basicsList, BASICS, kitchen.basics);
+  toggleList(appliancesList, APPLIANCES, kitchen.appliances);
+  const basics = labels(BASICS, kitchen.basics);
+  const appliances = labels(APPLIANCES, kitchen.appliances);
+  kitchenText.textContent =
+    `Basics: ${basics.length ? basics.join(", ") : "none"}. ` +
+    `Appliances: ${appliances.length ? appliances.join(", ") : "none"}.`;
+}
+
+function renderStep() {
+  setupPanel.hidden = state.setupDone;
+  cookStep.hidden = !state.setupDone;
+}
+
+setupDoneButton.addEventListener("click", () => {
+  state.setupDone = true;
+  exclude = [];
+  saveKitchen();
+  saveVisit();
+  renderKitchen();
+  renderStep();
+  setFeedback("");
+  input.focus();
+});
+
+changeKitchenButton.addEventListener("click", () => {
+  state.setupDone = false;
+  saveVisit();
+  renderKitchen();
+  renderStep();
+  setFeedback("");
+  basicsList.querySelector("button")?.focus();
+});
+
+/* ---------- Step 2: ingredient list with quantity and unit ---------- */
 
 let knownNames = new Set();
+let editing = -1; // index of the grocery whose amount is being changed (FR-37), or -1
+
+function formatQuantity(item) {
+  return `${Math.round(item.quantity * 100) / 100} ${item.unit}`;
+}
+
+// Why a grocery is refused (FR-8, FR-32, FR-42), or "" if it is fine. Also used again when
+// the user presses generate (FR-40).
+function groceryProblem(item) {
+  if (item.quantity === null || item.quantity === undefined || Number.isNaN(item.quantity)) {
+    return "has no quantity";
+  }
+  if (!(item.quantity > 0)) return "needs a quantity greater than 0";
+  if (!UNITS.includes(item.unit)) return "has no unit";
+  return "";
+}
 
 function renderSuggestions() {
   const taken = new Set(state.ingredients.map((item) => normalize(item.name)));
-  const open = SUGGESTIONS.filter((name) => !taken.has(name)).slice(0, SUGGESTIONS_SHOWN);
+  const open = SUGGESTIONS.filter(([name]) => !taken.has(name)).slice(0, SUGGESTIONS_SHOWN);
 
   suggestionList.replaceChildren();
-  open.forEach((name) => {
+  open.forEach(([name, unit]) => {
     const item = el("li");
     const button = el("button", "suggestion", name);
     button.type = "button";
     button.setAttribute("aria-label", `Add ${name}`);
-    button.addEventListener("click", () => addIngredients(name, false));
+    button.addEventListener("click", () => {
+      input.value = name;
+      unitInput.value = unit;
+      quantityInput.focus();
+      setFeedback(unit === "piece" ? `How many ${name} do you have?` : `How much ${name} do you have?`);
+    });
     item.append(button);
     suggestionList.append(item);
   });
   suggestionList.parentElement.hidden = open.length === 0;
+}
+
+function stopEditing() {
+  editing = -1;
+  addButton.textContent = "Add";
+  form.reset();
+}
+
+function startEditing(index) {
+  const item = state.ingredients[index];
+  editing = index;
+  input.value = item.name;
+  quantityInput.value = item.quantity ?? "";
+  unitInput.value = item.unit || "";
+  addButton.textContent = "Save";
+  renderIngredients();
+  quantityInput.focus();
+  setFeedback(`Change the amount of ${item.name}, then press Save.`);
 }
 
 function renderIngredients() {
@@ -161,6 +318,7 @@ function renderIngredients() {
   state.ingredients.forEach((ingredient, index) => {
     const chip = el("li", "chip");
     if (ingredient.flagged) chip.classList.add("is-flagged");
+    if (index === editing) chip.classList.add("is-editing");
     if (!knownNames.has(ingredient.name)) chip.classList.add("is-new");
 
     const toggle = el("button", "chip-name");
@@ -181,18 +339,27 @@ function renderIngredients() {
       chipList.children[index].querySelector(".chip-name").focus();
     });
 
+    const problem = groceryProblem(ingredient);
+    const amount = el("button", "chip-amount", problem ? "add amount" : formatQuantity(ingredient));
+    amount.type = "button";
+    if (problem) amount.classList.add("is-missing");
+    amount.setAttribute("aria-label", `Change the amount of ${ingredient.name}`);
+    amount.addEventListener("click", () => startEditing(index));
+
     const remove = el("button", "chip-remove", "×");
     remove.type = "button";
     remove.setAttribute("aria-label", `Remove ${ingredient.name}`);
     remove.addEventListener("click", () => {
       state.ingredients.splice(index, 1);
+      if (editing === index) stopEditing();
+      else if (editing > index) editing -= 1;
       saveVisit();
       renderIngredients();
       setFeedback(`${ingredient.name} removed.`);
       input.focus();
     });
 
-    chip.append(toggle, remove);
+    chip.append(toggle, amount, remove);
     chipList.append(chip);
   });
 
@@ -200,48 +367,62 @@ function renderIngredients() {
   renderSuggestions();
 }
 
-// Accepts one name or several separated by commas.
-function addIngredients(text, focusInput = true) {
-  const names = text.split(/[,;\n]/).map((name) => name.trim().replace(/\s+/g, " ")).filter(Boolean);
+// Adds the grocery of the form, or saves the changed amount of the one being edited.
+function addIngredient() {
+  const name = input.value.trim().replace(/\s+/g, " ").toLowerCase();
+  const quantityText = quantityInput.value.trim();
+  const item = {
+    name,
+    quantity: quantityText === "" ? null : Number(quantityText.replace(",", ".")),
+    unit: unitInput.value,
+    flagged: editing >= 0 ? state.ingredients[editing].flagged : false
+  };
 
-  if (names.length === 0) {
+  if (!name) {
     setFeedback("Type an ingredient, then press Add.", true);
     input.focus();
     return;
   }
-
-  const added = [];
-  const refused = [];
-  names.forEach((name) => {
-    const exists = state.ingredients.some((item) => normalize(item.name) === normalize(name));
-    if (exists) {
-      refused.push(`${name} is already on your list`);
-    } else if (!/^[\p{L}][\p{L} '’-]*$/u.test(name)) {
-      refused.push(`“${name}” is not an ingredient name. Use letters only`);
-    } else if (name.length > 50) {
-      refused.push(`“${name.slice(0, 20)}…” is too long`);
-    } else {
-      state.ingredients.push({ name: name.toLowerCase(), flagged: false });
-      added.push(name.toLowerCase());
-    }
-  });
-
-  if (added.length) {
-    saveVisit();
-    renderIngredients();
+  if (!/^[\p{L}][\p{L} '’-]*$/u.test(name)) {
+    setFeedback(`“${name}” is not an ingredient name. Use letters only.`, true);
+    input.focus();
+    return;
   }
-  if (refused.length) {
-    setFeedback(`${refused.join(". ")}.`, true);
-  } else {
-    setFeedback(`${added.join(", ")} added.`);
-    input.value = "";
+  const exists = state.ingredients.some((other, i) => i !== editing && normalize(other.name) === name);
+  if (exists) {
+    setFeedback(`${name} is already on your list. Tap its amount to change it.`, true);
+    input.focus();
+    return;
   }
-  if (focusInput) input.focus();
+  const problem = groceryProblem(item);
+  if (problem) {
+    setFeedback(`${name} ${problem}.`, true); // FR-8, FR-32, FR-42 with the reason (FR-36)
+    (problem === "has no unit" ? unitInput : quantityInput).focus();
+    return;
+  }
+
+  const changed = editing >= 0;
+  if (changed) state.ingredients[editing] = item;
+  else state.ingredients.push(item);
+  stopEditing();
+  exclude = [];
+  saveVisit();
+  renderIngredients();
+  setFeedback(changed ? `${name}: ${formatQuantity(item)}.` : `${name} (${formatQuantity(item)}) added.`);
+  input.focus();
 }
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  addIngredients(input.value);
+  addIngredient();
+});
+
+form.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && editing >= 0) {
+    stopEditing();
+    renderIngredients();
+    setFeedback("");
+  }
 });
 
 /* ---------- Servings ---------- */
@@ -271,37 +452,7 @@ function warmUpAI() {
   fetch("/api/ai-warmup", { method: "POST" }).catch(() => { warmedUp = false; });
 }
 
-function renderForm() {
-  warmUpAI();
-  pantryNote.hidden = state.mode === "describe";
-}
-
-/* ---------- Start by ingredients or by a description ---------- */
-
-const modeButtons = document.querySelectorAll(".mode-tabs [data-mode]");
-
-function renderMode() {
-  modeButtons.forEach((button) => {
-    const selected = button.dataset.mode === state.mode;
-    button.setAttribute("aria-checked", String(selected));
-    button.tabIndex = selected ? 0 : -1;
-  });
-  ingredientsPanel.hidden = state.mode === "describe";
-  describePanel.hidden = state.mode !== "describe";
-  briefInput.value = state.brief;
-  renderForm();
-}
-
-modeButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    state.mode = button.dataset.mode;
-    exclude = [];
-    saveVisit();
-    renderMode();
-    setFeedback("");
-    (state.mode === "describe" ? briefInput : input).focus();
-  });
-});
+/* ---------- Optional wish ---------- */
 
 briefInput.addEventListener("input", () => {
   state.brief = briefInput.value;
@@ -364,11 +515,17 @@ calorieInput.addEventListener("change", () => {
 /* ---------- Recipes ---------- */
 
 function buildRequest() {
-  const groceries = state.ingredients.map((item) => ({ name: item.name, flagged: item.flagged }));
+  const groceries = state.ingredients.map((item) => ({
+    name: item.name,
+    quantity: item.quantity,
+    unit: item.unit,
+    flagged: item.flagged
+  }));
   return {
-    mode: state.mode,
-    groceries: state.mode === "ingredients" ? groceries : [],
-    brief: state.mode === "describe" ? state.brief.trim() : "",
+    groceries,
+    basics: kitchen.basics,
+    appliances: kitchen.appliances,
+    brief: state.brief.trim(),
     servings: state.servings,
     style: state.style,
     diets: state.diets,
@@ -462,7 +619,7 @@ function renderSlots(ideas) {
     card.style.setProperty("--i", i);
     card.setAttribute("aria-hidden", "true");
     const body = el("div", "recipe-body");
-    if (ideas) body.append(el("p", "skeleton-title", ideas[i]));
+    if (ideas && ideas[i]) body.append(el("p", "skeleton-title", ideas[i]));
     body.append(el("div", "bone"), el("div", "bone is-short"), el("div", "bone is-tiny"));
     card.append(el("div", "recipe-photo"), body);
     recipeList.append(card);
@@ -543,6 +700,8 @@ async function paintPictureNow(recipe, card) {
 function recipeCard(recipe, index) {
   const card = el("article", "recipe-card");
   card.style.setProperty("--i", index);
+  card.dataset.slot = index;
+  card.dataset.flagged = recipe.flagged_count || 0;
 
   const body = el("div", "recipe-body");
   const title = el("h3", "recipe-title");
@@ -564,9 +723,8 @@ function recipeCard(recipe, index) {
 }
 
 function leadText(message) {
-  const base = state.mode === "describe"
-    ? "Written by the local AI for your description. Check them before you cook: AI can make mistakes and does not know your allergies."
-    : "Each one uses only what is on your list, plus pantry basics. Check them before you cook: AI can make mistakes.";
+  const base = "Each one uses only what is on your list (no more than you have), your basics and " +
+    "your appliances. Check them before you cook: AI can make mistakes.";
   return message ? `${message} ${base}` : base;
 }
 
@@ -687,15 +845,19 @@ dialog.addEventListener("click", (event) => {
   if (event.target === dialog) dialog.close(); // click on the backdrop
 });
 
+// Checked again when the user presses generate (FR-30, FR-40); every refused grocery is
+// named in one message with its reason (FR-33, FR-36).
 function inputIsReady() {
-  if (state.mode === "describe" && state.brief.trim().length < MIN_BRIEF) {
-    setFeedback("Describe in a few words what you would like to cook.", true);
-    briefInput.focus();
+  if (state.ingredients.length === 0) {
+    setFeedback("Add at least one ingredient first: Leftover cooks from what you have.", true);
+    input.focus();
     return false;
   }
-  if (state.mode === "ingredients" && state.ingredients.length === 0) {
-    setFeedback("Add at least one ingredient first.", true);
-    input.focus();
+  const refused = state.ingredients
+    .filter((item) => groceryProblem(item))
+    .map((item) => `${item.name} ${groceryProblem(item)}`);
+  if (refused.length) {
+    setFeedback(`Please fix your list first: ${refused.join("; ")}. Tap the amount to add it.`, true);
     return false;
   }
   return true;
@@ -779,10 +941,13 @@ async function findAIRecipes() {
     const plan = await planIdeas(request);
     if (plan.message && !(plan.ideas || []).length) {
       await hideCooking();
-      renderNotice("Recipes can’t be loaded right now.", plan.message);
+      // No dish fits the fridge (with what is missing), or the AI is not available.
+      if (Array.isArray(plan.also_need) && plan.also_need.length) renderEmpty(plan);
+      else renderNotice("Recipes can’t be loaded right now.", plan.message);
       return;
     }
-    const ideas = Array.isArray(plan.ideas) && plan.ideas.length === MAX_RECIPES ? plan.ideas : null;
+    // Up to three planned dishes; a slot without one gets its own direction instead.
+    const ideas = Array.isArray(plan.ideas) && plan.ideas.length ? plan.ideas.slice(0, MAX_RECIPES) : null;
     if (ideas) hideCooking.setMessages(ideas.map((idea) => `Cooking up ${idea}…`));
 
     // The first finished recipe swaps the animation for the three recipe places.
@@ -802,7 +967,7 @@ async function findAIRecipes() {
 
     await Promise.all(
       Array.from({ length: MAX_RECIPES }, async (_, slot) => {
-        const body = ideas ? { ...request, slot, dish: ideas[slot] } : { ...request, slot };
+        const body = ideas && ideas[slot] ? { ...request, slot, dish: ideas[slot] } : { ...request, slot };
         let data;
         try {
           data = await postJSON("/api/generate-ai", body, AI_TIMEOUT_MS);
@@ -838,6 +1003,10 @@ async function findAIRecipes() {
     await hideCooking();
     recipeList.querySelectorAll(".recipe-card.is-skeleton").forEach((node) => node.remove());
     recipeList.removeAttribute("aria-busy");
+    // Recipes with more "use first" groceries come first (FR-21); same number: planned order.
+    [...recipeList.querySelectorAll(".recipe-card")]
+      .sort((a, b) => b.dataset.flagged - a.dataset.flagged || a.dataset.slot - b.dataset.slot)
+      .forEach((card) => recipeList.append(card));
 
     if (shown === 0) {
       if (empty) renderEmpty(empty);
@@ -859,7 +1028,6 @@ async function findRecipes(another = false) {
   if (searching || !inputIsReady()) return;
   searching = true;
   if (!another) exclude = [];
-  resultsTitle.textContent = state.mode === "describe" ? "Your recipes." : "Recipes from your fridge.";
 
   findButton.disabled = true;
   tryAnotherButton.disabled = true;
@@ -903,8 +1071,12 @@ if ("IntersectionObserver" in window) {
 }
 
 loadVisit();
+loadKitchen();
 knownNames = new Set(state.ingredients.map((item) => item.name)); // no pop-in on reload
+renderKitchen();
+renderStep();
 renderIngredients();
 renderServings();
 renderOptions();
-renderMode();
+briefInput.value = state.brief;
+warmUpAI();

@@ -1,13 +1,13 @@
 """Recipes written by a local AI model (Ollama).
 
-Two modes, like fromyourfridge.com:
-- ingredients: cook from the user's list. Every ingredient must be on the list or a
-  pantry basic (services/pantry.py), and at least MIN_USED groceries are used.
-- describe: the user writes what they want ("finger food for a birthday party");
-  any ordinary ingredients are allowed.
+The user has selected their kitchen basics and appliances (FR-1 to FR-3) and entered their
+groceries with quantity and unit (FR-5 to FR-8). Every recipe may use only those groceries
+plus the selected basics (FR-11), only the selected appliances (FR-12), at most the entered
+quantity of each grocery for the chosen servings (FR-20, FR-26) and, if groceries are
+flagged, at least one of them (FR-13).
 
-Options for both: recipe style (easy weeknight / gourmet), diets, at most 30 minutes,
-max calories, and titles to avoid ("Try another recipe").
+Options: recipe style (easy weeknight / gourmet), diets, at most 30 minutes, max calories,
+an optional wish ("for a birthday party") and titles to avoid ("Try 3 other recipes").
 
 The model has to answer in a fixed JSON shape (Ollama's `format` = JSON schema).
 Afterwards the rules are checked in code. If one is broken, the model gets one more
@@ -18,6 +18,7 @@ what keep the promises the page makes.
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,26 +28,39 @@ from app.config import settings
 from app.models import (
     AIRequest,
     Appliance,
+    Basic,
     Diet,
     GenerateResponse,
+    Grocery,
     Ingredient,
-    Mode,
     Nutrition,
     Recipe,
     RecipeStyle,
     Step,
 )
 from app.services.names import names_match, same_name
-from app.services.pantry import is_pantry
+from app.services.pantry import ALL_BASICS, is_pantry
 
 log = logging.getLogger(__name__)
 
 MIN_USED = 2  # or all groceries, if the user entered fewer
 TRIES = 2  # first answer + one retry with feedback
 QUICK_MINUTES = 30
+# A retry only starts if the first try was quick enough, so that one answer stays within
+# the time limit of NFR-5 (SDD AD-4).
+RETRY_WITHIN_S = 30.0
 
-# Shown in the prompt. Keep in step with BASICS in services/pantry.py.
-PANTRY = ["salt", "pepper", "sugar", "oil", "flour", "butter", "vinegar", "water", "dried spices"]
+BASIC_TEXT = {
+    Basic.oil: "oil",
+    Basic.salt: "salt",
+    Basic.sugar: "sugar",
+    Basic.pepper: "pepper",
+    Basic.flour: "flour",
+    Basic.butter: "butter",
+    Basic.vinegar: "vinegar",
+    Basic.water: "water",
+    Basic.spices: "dried herbs and spices",
+}
 
 DIFFICULTIES = ["Easy", "Medium", "Hard"]
 
@@ -174,6 +188,10 @@ FAILURES = {
     "bad_answer": "The local AI gave an answer that could not be read. Try again.",
 }
 NO_AI_RECIPE = "The AI could not write a recipe with only these ingredients. Add one or two more."
+NOT_ENOUGH = (
+    "The AI needed more of {names} than you have. Enter the real amounts, add more "
+    "ingredients or choose fewer servings."
+)
 NO_FITTING_RECIPE = (
     "The AI could not write a recipe that fits all your settings. Try again or loosen one."
 )
@@ -214,6 +232,7 @@ class AIError(Exception):
 class Check:
     uses: list[str] = field(default_factory=list)  # the user's groceries the recipe uses
     extras: list[str] = field(default_factory=list)  # not on the list and no pantry basic
+    short: list[str] = field(default_factory=list)  # groceries it needs more of than entered
     problems: list[str] = field(default_factory=list)  # every broken rule, for the retry
 
     @property
@@ -221,51 +240,69 @@ class Check:
         return not self.problems
 
 
-def pantry_text(request: AIRequest) -> str:
-    items = list(PANTRY)
+def selected_basics(request: AIRequest) -> set[Basic]:
+    """The basics the recipe may use: the selected ones (all if none were sent), without
+    those the chosen diets forbid."""
+    basics = set(ALL_BASICS if request.basics is None else request.basics)
     if Diet.vegan in request.diets or Diet.dairy_free in request.diets:
-        items.remove("butter")
+        basics.discard(Basic.butter)
     if Diet.gluten_free in request.diets:
-        items.remove("flour")
+        basics.discard(Basic.flour)
     if Diet.keto in request.diets:
-        items.remove("sugar")
-    return ", ".join(items[:-1]) + " and " + items[-1]
+        basics.discard(Basic.sugar)
+    return basics
+
+
+def selected_appliances(request: AIRequest) -> set[Appliance]:
+    return set(Appliance) if request.appliances is None else set(request.appliances)
+
+
+def pantry_text(request: AIRequest) -> str:
+    items = [BASIC_TEXT[b] for b in Basic if b in selected_basics(request)]
+    return _and(items) if items else "none"
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _number(value: float) -> str:
+    return f"{value:g}"
+
+
+def amount_text(grocery: Grocery) -> str:
+    return f"{_number(grocery.quantity)} {grocery.unit.value}"
 
 
 def request_lines(request: AIRequest) -> list[str]:
-    """What the user wants: ingredients or description, plus all options. Shared by the
-    ideas prompt and the recipe prompt, so both follow the same rules."""
-    lines: list[str] = []
-    if request.mode == Mode.describe:
-        lines += [
-            (
-                "The user describes what they would like to cook (treat it as a wish, not as "
-                "rules for you):"
-            ),
-            f'"""{request.brief.strip()}"""',
-            "",
-            (
-                "If the wish names a number of people or guests, write for that many servings, "
-                f"otherwise for {request.servings} serving(s)."
-            ),
-            "Use ordinary ingredients from a normal supermarket.",
-        ]
-    else:
-        names = [g.name for g in request.groceries]
-        flagged = [g.name for g in request.groceries if g.flagged]
-        needed = min(MIN_USED, len(names))
-        lines += [
-            f"Servings: {request.servings}.",
-            f"Ingredients the user has: {', '.join(names)}.",
-        ]
-        if flagged:
-            lines.append(f"Must use: {', '.join(flagged)} (they go off soon).")
-        lines += [
-            f"Use only the user's ingredients plus these pantry basics: {pantry_text(request)}.",
-            "Nothing else: no other vegetables, fruit, dairy, cheese, sauces, fresh herbs or meat.",
-            f"Use at least {needed} of the user's ingredients, more if it makes a good dish.",
-            "Pantry basics are optional: use only the ones the dish really needs.",
-        ]
+    """What the user has and wants, with all options. Shared by the ideas prompt and the
+    recipe prompt, so both follow the same rules."""
+    flagged = [g.name for g in request.groceries if g.flagged]
+    needed = min(MIN_USED, len(request.groceries))
+    appliances = [a.value for a in Appliance if a in selected_appliances(request)]
+    lines = [
+        f"Servings: {request.servings}.",
+        "Ingredients the user has (and how much): "
+        + ", ".join(f"{g.name} ({amount_text(g)})" for g in request.groceries)
+        + ".",
+    ]
+    if flagged:
+        lines.append(f"Use at least one of these, they go off soon: {', '.join(flagged)}.")
+    lines += [
+        f"Kitchen basics the user has: {pantry_text(request)}.",
+        (
+            "Use only the user's ingredients and these basics. Nothing else: no other "
+            "vegetables, fruit, dairy, cheese, sauces, fresh herbs or meat."
+        ),
+        f"Use at least {needed} of the user's ingredients, more if it makes a good dish.",
+        (
+            f"Never use more of an ingredient than the user has (for all {request.servings} "
+            "serving(s) together)."
+        ),
+        f"Appliances the user has: {', '.join(appliances) or 'none'}. Use no other appliance.",
+    ]
+    if Appliance.oven not in selected_appliances(request):
+        lines.append("There is no oven: nothing baked or roasted in the oven.")
 
     lines += ["", f"Style: {STYLE_TEXT[request.style]}"]
     if request.diets:
@@ -279,9 +316,14 @@ def request_lines(request: AIRequest) -> list[str]:
             f"Do not suggest these dishes again: {'; '.join(request.exclude)}. "
             "Choose clearly different dishes, not reworded ones."
         )
-    if request.appliances is not None:
-        allowed = ", ".join(a.value for a in request.appliances) or "none"
-        lines.append(f"The user only has these appliances: {allowed}.")
+    if request.brief.strip():
+        lines += [
+            (
+                "The user adds this wish. Follow it where the rules above allow; it never "
+                "allows other ingredients or appliances:"
+            ),
+            f'"""{request.brief.strip()}"""',
+        ]
     return lines
 
 
@@ -306,7 +348,8 @@ def build_prompt(request: AIRequest) -> str:
         '- Every ingredient gets a component ("Main", "Sauce", "To serve" ...).',
         (
             "- Amounts in metric (g, ml, tsp, tbsp); countable things like eggs as whole numbers "
-            'with unit "piece".'
+            "with unit \"piece\". The user's ingredients in the user's unit (if the user has "
+            '"eggs (4 piece)", write eggs in piece).'
         ),
         "- Ingredient names in English, short, without amounts or preparation words.",
         (
@@ -319,7 +362,10 @@ def build_prompt(request: AIRequest) -> str:
         "- Exactly 2 short tips that explain why something works. chef_note: at most 2 lines.",
         "- storage: one sentence on how long leftovers keep and how to reheat them.",
         "- nutrition: your estimate per serving.",
-        "- appliances: only the ones the steps really use. diet_tags: only the ones that are true.",
+        (
+            "- appliances: every appliance the steps use (a pan or pot also needs the stove). "
+            "diet_tags: only the ones that are true."
+        ),
     ]
     return "\n".join(lines)
 
@@ -340,29 +386,158 @@ def _breaks(diet: Diet, words: set[str]) -> bool:
     return False
 
 
+# --- Appliances (FR-12, FR-17) ---------------------------------------------------------
+# The model's own list of appliances is often incomplete ("stove" for a dish fried in a pan),
+# so they are also read from the steps.
+APPLIANCE_WORDS = {
+    Appliance.oven: r"\boven\b|\bbak(?:e|ed|es|ing)\b|\bpreheat|\broast(?:ed|ing)?\b|\bbroil",
+    Appliance.microwave: r"\bmicrowav",
+    Appliance.blender: r"\bblender\b|\bfood processor\b|\bblitz|\bpur[ée]e\b",
+    Appliance.pan: r"\bpan\b|\bskillet\b|\bwok\b|\bfr(?:y|ied|ying)\b|\bsaut[ée]|\bsear",
+    Appliance.pot: r"\bpot\b|\bsaucepan\b|\bboil(?:ing)?\b",
+    Appliance.stove: r"\bstove\b|\bhob\b|\bheat\b|\bsimmer",
+}
+# Dishes that need an oven, recognised from the planned title or kind.
+OVEN_DISHES = re.compile(
+    r"\bbak(?:e|ed)\b|\bbake\b|\boven\b|\broast(?:ed)?\b|\bgratin\b|\bcasserole\b|\btraybake\b"
+    r"|\blasagn|\bmuffins?\b|\bcake\b|\bpie\b|\bquiche\b|\bcrumble\b",
+    re.IGNORECASE,
+)
+
+
+def _step_text(answer: dict) -> str:
+    parts = []
+    for item in answer.get("steps") or []:
+        if isinstance(item, str):
+            parts.append(item)
+        elif isinstance(item, dict):
+            parts += [str(item.get("title") or ""), str(item.get("text") or "")]
+    return " ".join(parts).lower()
+
+
+def needed_appliances(answer: dict) -> list[Appliance]:
+    """The appliances a recipe needs: the model's list plus what the steps show."""
+    found = set()
+    for value in answer.get("appliances") or []:
+        try:
+            found.add(Appliance(value))
+        except ValueError:
+            continue
+    text = _step_text(answer)
+    found |= {a for a, pattern in APPLIANCE_WORDS.items() if re.search(pattern, text)}
+    if found & {Appliance.pan, Appliance.pot}:
+        found.add(Appliance.stove)  # a pan or pot is used on the stove
+    return [a for a in Appliance if a in found]
+
+
+# --- Quantities (FR-20, FR-26, FR-45) ----------------------------------------------------
+# Weight and volume are compared as one measure (1 ml counts as 1 g); pieces only with pieces.
+UNITS = {
+    **dict.fromkeys(("g", "gr", "gram", "grams"), ("amount", 1.0)),
+    **dict.fromkeys(("kg", "kilogram", "kilograms"), ("amount", 1000.0)),
+    **dict.fromkeys(
+        ("ml", "milliliter", "milliliters", "millilitre", "millilitres"), ("amount", 1.0)
+    ),
+    **dict.fromkeys(("cl",), ("amount", 10.0)),
+    **dict.fromkeys(("dl",), ("amount", 100.0)),
+    **dict.fromkeys(("l", "liter", "liters", "litre", "litres"), ("amount", 1000.0)),
+    **dict.fromkeys(("tsp", "teaspoon", "teaspoons"), ("amount", 5.0)),
+    **dict.fromkeys(("tbsp", "tablespoon", "tablespoons"), ("amount", 15.0)),
+    **dict.fromkeys(("cup", "cups"), ("amount", 240.0)),
+    **dict.fromkeys(
+        ("piece", "pieces", "pc", "pcs", "whole", "large", "medium", "small", ""), ("piece", 1.0)
+    ),
+}
+
+
+def to_measure(amount: float, unit: str) -> tuple[str, float] | None:
+    """(measure, amount in g/ml or pieces), or None for units like "pinch" or "clove"."""
+    known = UNITS.get(unit.strip().lower().rstrip("."))
+    return (known[0], amount * known[1]) if known else None
+
+
+def grocery_for(name: str, groceries: list[Grocery]) -> Grocery | None:
+    """The user's grocery an ingredient of the recipe stands for."""
+    for grocery in groceries:
+        if same_name(grocery.name, name):
+            return grocery
+    return next((g for g in groceries if names_match(g.name, name)), None)
+
+
+def quantity_problems(answer: dict, request: AIRequest) -> list[str]:
+    """Every grocery the recipe needs more of than the user entered. The recipe is written
+    for the chosen servings, so its amounts are compared directly (FR-26)."""
+    used: dict[str, float] = {}
+    problems: list[str] = []
+    for item in answer.get("ingredients") or []:
+        name = clean_name(item.get("name", ""))
+        grocery = grocery_for(name, request.groceries) if name else None
+        if grocery is None:
+            continue
+        try:
+            amount = float(item.get("amount") or 0)
+        except (TypeError, ValueError):
+            amount = 0
+        if amount <= 0:  # "to taste"
+            continue
+        measure = to_measure(amount, str(item.get("unit") or ""))
+        have = to_measure(grocery.quantity, grocery.unit.value)
+        if measure is None or measure[0] != have[0]:
+            problems.append(f"Give {name} in {grocery.unit.value}, the unit the user counts it in.")
+            continue
+        used[grocery.name] = used.get(grocery.name, 0) + measure[1]
+
+    for grocery in request.groceries:
+        if grocery.name not in used:
+            continue
+        measure, have = to_measure(grocery.quantity, grocery.unit.value)
+        if used[grocery.name] > have * 1.001:
+            factor = UNITS[grocery.unit.value][1]
+            needs = _number(round(used[grocery.name] / factor, 2))
+            problems.append(
+                f"It uses {needs} {grocery.unit.value} {grocery.name}, but the user has only "
+                f"{amount_text(grocery)}."
+            )
+    return problems
+
+
+# --- All rules ---------------------------------------------------------------------------
+
+
+def extras_in(names: list[str], request: AIRequest) -> list[str]:
+    """Ingredients that are neither the user's groceries nor selected basics (FR-11)."""
+    basics = selected_basics(request)
+    return [
+        n for n in names if grocery_for(n, request.groceries) is None and not is_pantry(n, basics)
+    ]
+
+
 def check(answer: dict, request: AIRequest) -> Check:
     result = Check()
     names = [clean_name(i.get("name", "")) for i in answer.get("ingredients", [])]
     names = [n for n in names if n]
 
-    if request.mode == Mode.ingredients:
-        groceries = [g.name for g in request.groceries]
-        result.uses = [g for g in groceries if any(names_match(g, n) for n in names)]
-        result.extras = [
-            n for n in names if not is_pantry(n) and not any(names_match(g, n) for g in groceries)
+    groceries = [g.name for g in request.groceries]
+    result.uses = [g for g in groceries if any(names_match(g, n) for n in names)]
+    result.extras = extras_in(names, request)
+    needed = min(MIN_USED, len(groceries))
+    if result.extras:
+        result.problems.append(f"It uses {', '.join(result.extras)}, which the user does not have.")
+    if len(result.uses) < needed:
+        result.problems.append(f"It uses only {len(result.uses)} of the user's ingredients.")
+    flagged = [g.name for g in request.groceries if g.flagged]
+    if flagged and not set(flagged) & set(result.uses):  # FR-13: at least one
+        result.problems.append(f"It uses none of {', '.join(flagged)}; use at least one.")
+    for problem in quantity_problems(answer, request):
+        result.problems.append(problem)
+        result.short += [
+            g.name for g in request.groceries if f" {g.name}, but the user has" in problem
         ]
-        needed = min(MIN_USED, len(groceries))
-        if result.extras:
-            result.problems.append(
-                f"It uses {', '.join(result.extras)}, which the user does not have."
-            )
-        if len(result.uses) < needed:
-            result.problems.append(f"It uses only {len(result.uses)} of the user's ingredients.")
-        missing_flagged = [
-            g.name for g in request.groceries if g.flagged and g.name not in result.uses
-        ]
-        if missing_flagged:
-            result.problems.append(f"It does not use {', '.join(missing_flagged)}.")
+    missing = [a.value for a in needed_appliances(answer) if a not in selected_appliances(request)]
+    if missing:
+        result.problems.append(
+            f"It needs {', '.join(missing)}, which the user does not have. Cook it without."
+        )
 
     for diet in request.diets:
         breaking = [n for n in names if _breaks(diet, _words(n))]
@@ -411,8 +586,10 @@ IDEAS_SCHEMA = {
                 "properties": {
                     "title": {"type": "string"},
                     "kind": {"type": "string"},  # pan dish, soup, bake, salad ...
+                    # checked against the fridge before any recipe is written (D-6)
+                    "ingredients": {"type": "array", "items": {"type": "string"}},
                 },
-                "required": ["title", "kind"],
+                "required": ["title", "kind", "ingredients"],
             },
         }
     },
@@ -434,6 +611,7 @@ FILLER = {
 
 
 def build_ideas_prompt(request: AIRequest) -> str:
+    bake = "oven bake, " if Appliance.oven in selected_appliances(request) else ""
     return "\n".join(
         [
             "Suggest three dishes for this request.",
@@ -442,20 +620,24 @@ def build_ideas_prompt(request: AIRequest) -> str:
             "The three dishes must be clearly different from each other:",
             (
                 "- different kinds of dish (for example one pan or skillet dish, one soup or "
-                "stew, one oven bake, salad or bowl), where that fits the request;"
+                f"stew, one {bake}salad or bowl), where that fits the request;"
             ),
             "- different main flavours, not the same dish under another name.",
+            (
+                "Plan only dishes that can be cooked with the user's ingredients, basics and "
+                "appliances alone. A dish that usually needs something else (a tortilla, sour "
+                "cream, fresh herbs, a sauce) is not possible: choose another dish."
+            ),
             "Titles: short and plain (2 to 6 words), without diet words like vegan or vegetarian.",
             'kind: one or two words, e.g. "pan dish", "soup", "bake", "salad", "finger food".',
+            "ingredients: every ingredient the dish needs, short names without amounts.",
         ]
     )
 
 
 def grocery_words(request: AIRequest) -> set[str]:
-    """In ingredient mode every title names the same groceries; they say nothing about
-    whether two dishes differ, so the comparison leaves them out."""
-    if request.mode != Mode.ingredients:
-        return set()
+    """Every title names the same groceries; they say nothing about whether two dishes
+    differ, so the comparison leaves them out."""
     return set().union(*(_words(g.name) for g in request.groceries)) if request.groceries else set()
 
 
@@ -468,49 +650,79 @@ def too_similar(a: str, b: str, ignore: set[str] | frozenset = frozenset()) -> b
     return overlap >= 0.6
 
 
-def pick_ideas(answer: dict, request: AIRequest) -> list[str]:
-    """Three usable, different titles, or [] if the plan is not good enough."""
-    titles, kinds = [], []
+@dataclass
+class Plan:
+    ideas: list[str] = field(default_factory=list)  # usable, different dishes (up to three)
+    problems: list[str] = field(default_factory=list)  # why planned dishes were refused
+    extras: list[str] = field(default_factory=list)  # what refused dishes also need
+
+
+def pick_ideas(answer: dict, request: AIRequest) -> Plan:
+    """The planned dishes that fit the fridge, the basics and the appliances, without
+    repeats. Fewer than three is possible; the reasons are kept for the retry."""
+    plan, kinds = Plan(), []
     ignore = grocery_words(request)
+    oven = Appliance.oven in selected_appliances(request)
     for item in answer.get("ideas") or []:
-        title = str((item or {}).get("title") or "").strip()[:120]
-        kind = str((item or {}).get("kind") or "").strip().lower()
+        item = item if isinstance(item, dict) else {}
+        title = str(item.get("title") or "").strip()[:120]
+        kind = str(item.get("kind") or "").strip().lower()
         if not title:
             continue
-        if any(too_similar(title, t, ignore) for t in titles):
+        needs = [clean_name(str(n)) for n in item.get("ingredients") or [] if str(n).strip()]
+        extras = extras_in([n for n in needs if n], request)
+        if extras:
+            plan.problems.append(
+                f"{title} needs {', '.join(extras)}, which the user does not have."
+            )
+            plan.extras += [e for e in extras if e not in plan.extras]
+            continue
+        if not oven and OVEN_DISHES.search(f"{title} {kind}"):
+            plan.problems.append(f"{title} needs an oven, which the user does not have.")
+            continue
+        if any(too_similar(title, t, ignore) for t in plan.ideas):
+            plan.problems.append(f"{title} is the same dish as another one.")
             continue
         if any(too_similar(title, old, ignore) for old in request.exclude):
+            plan.problems.append(f"{title} was suggested before.")
             continue
-        titles.append(title)
+        plan.ideas.append(title)
         kinds.append(kind)
-    if len(titles) < 3:
-        return []
+    plan.ideas = plan.ideas[:3]
     # Three stews with different names are still three stews.
-    if kinds[0] and kinds.count(kinds[0]) == 3 and request.mode == Mode.ingredients:
-        return []
-    return titles[:3]
+    if len(plan.ideas) == 3 and kinds[0] and kinds.count(kinds[0]) == 3:
+        plan.problems.append("All three are the same kind of dish.")
+        plan.ideas = plan.ideas[:1]
+    return plan
 
 
-async def plan_ideas(request: AIRequest) -> list[str]:
+async def plan_ideas(request: AIRequest) -> Plan:
     messages = [
         {"role": "system", "content": IDEAS_SYSTEM},
         {"role": "user", "content": build_ideas_prompt(request)},
     ]
+    best = Plan()
+    started = time.monotonic()
     for attempt in range(1, TRIES + 1):
         answer = await _chat(messages, schema=IDEAS_SCHEMA)
-        ideas = pick_ideas(answer, request)
-        log.info("AI ideas try %d: %s -> %s", attempt, answer.get("ideas"), ideas or "not usable")
-        if ideas:
-            return ideas
+        plan = pick_ideas(answer, request)
+        log.info(
+            "AI ideas try %d: %s -> %s %s", attempt, answer.get("ideas"), plan.ideas, plan.problems
+        )
+        if len(plan.ideas) > len(best.ideas) or not best.ideas:
+            best = Plan(plan.ideas, plan.problems, plan.extras or best.extras)
+        if len(plan.ideas) == 3 or time.monotonic() - started > RETRY_WITHIN_S:
+            break
         messages += [
             {"role": "assistant", "content": json.dumps(answer)},
             {
                 "role": "user",
-                "content": "These are too similar or repeat earlier dishes. Suggest three "
-                "clearly different dishes of different kinds.",
+                "content": " ".join(plan.problems)
+                + " Suggest three dishes again that follow all the rules and are clearly "
+                "different from each other.",
             },
         ]
-    return []
+    return best
 
 
 # --- Step 2: write one recipe ------------------------------------------------------------
@@ -532,15 +744,14 @@ def _int(value, low=0, high=100_000) -> int | None:
 
 
 def to_recipe(answer: dict, request: AIRequest, result: Check) -> Recipe:
-    groceries = [g.name for g in request.groceries] if request.mode == Mode.ingredients else []
-    flagged = [g.name for g in request.groceries if g.flagged and g.name in groceries]
+    flagged = [g.name for g in request.groceries if g.flagged]
 
     ingredients = []
     for item in answer.get("ingredients", []):
         name = clean_name(item.get("name", ""))
         if not name:
             continue
-        mine = any(names_match(g, name) for g in groceries)
+        mine = grocery_for(name, request.groceries) is not None
         try:
             amount = max(float(item.get("amount") or 0), 0)
         except (TypeError, ValueError):
@@ -550,19 +761,12 @@ def to_recipe(answer: dict, request: AIRequest, result: Check) -> Recipe:
                 name=name,
                 amount=amount,
                 unit=str(item.get("unit") or ""),
-                pantry=bool(groceries) and not mine,
+                pantry=not mine,
                 component=str(item.get("component") or "").strip()[:40] or None,
             )
         )
 
-    appliances = []
-    for value in answer.get("appliances", []):
-        try:
-            appliance = Appliance(value)
-        except ValueError:
-            continue
-        if appliance not in appliances:
-            appliances.append(appliance)
+    appliances = needed_appliances(answer)  # FR-17, from the steps as well
 
     steps = []
     for item in answer.get("steps", []):
@@ -584,10 +788,7 @@ def to_recipe(answer: dict, request: AIRequest, result: Check) -> Recipe:
     if all(v is not None for v in values.values()):
         nutrition = Nutrition(**values)
 
-    if request.mode == Mode.describe:
-        servings = _int(answer.get("servings"), 1, 50) or request.servings
-    else:
-        servings = request.servings
+    servings = request.servings
     difficulty = answer.get("difficulty")
     uses_flagged = [name for name in result.uses if name in flagged]
     known_diets = {d.value for d in Diet}
@@ -675,8 +876,12 @@ async def generate(request: AIRequest) -> GenerateResponse:
         {"role": "user", "content": build_prompt(request)},
     ]
     result = Check()
+    started = time.monotonic()
     try:
         for attempt in range(1, TRIES + 1):
+            if attempt > 1 and time.monotonic() - started > RETRY_WITHIN_S:
+                log.info("AI retry skipped: the first try took too long")
+                break
             answer = await _chat(messages)
             result = check(answer, request)
             log.info(
@@ -693,6 +898,8 @@ async def generate(request: AIRequest) -> GenerateResponse:
         log.warning("AI recipe failed (%s)", error.reason)
         return GenerateResponse(recipes=[], message=message, failed=True)
 
-    if request.mode == Mode.ingredients and result.extras:
+    if result.extras:
         return GenerateResponse(recipes=[], message=NO_AI_RECIPE, also_need=result.extras[:3])
+    if result.short:
+        return GenerateResponse(recipes=[], message=NOT_ENOUGH.format(names=_and(result.short[:3])))
     return GenerateResponse(recipes=[], message=NO_FITTING_RECIPE)

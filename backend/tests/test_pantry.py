@@ -1,5 +1,6 @@
 import pytest
 
+from app.models import Basic
 from app.services.pantry import is_pantry
 
 
@@ -30,7 +31,11 @@ def test_real_groceries_are_not_pantry(name):
     assert not is_pantry(name)
 
 
-def test_spice_aisle_counts_as_pantry():
-    assert is_pantry("garam masala", "Spices and Seasonings")
-    assert not is_pantry("fresh basil", "Produce;Spices and Seasonings")
-    assert not is_pantry("capers", "Canned and Jarred")
+def test_only_selected_basics_count():  # FR-2, FR-11
+    assert is_pantry("olive oil", {Basic.oil})
+    assert not is_pantry("olive oil", {Basic.salt})
+    assert is_pantry("smoked paprika", {Basic.spices})
+    assert not is_pantry("smoked paprika", {Basic.salt, Basic.pepper})
+    assert is_pantry("salt and pepper", {Basic.salt, Basic.pepper})
+    assert not is_pantry("salt and pepper", {Basic.salt})
+    assert not is_pantry("salt", set())

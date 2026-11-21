@@ -11,6 +11,11 @@ from app.services import ai_image, ai_recipe
 from tests.test_ai_recipe import FRIED_RICE
 
 client = TestClient(app)
+GROCERIES = [
+    {"name": "eggs", "quantity": 6, "unit": "piece"},
+    {"name": "rice", "quantity": 500, "unit": "g"},
+    {"name": "spinach", "quantity": 200, "unit": "g"},
+]
 
 
 @pytest.fixture
@@ -26,7 +31,7 @@ def fake_ai(monkeypatch):
 
 def test_generate_ai_returns_a_checked_recipe(fake_ai):
     fake_ai.append(FRIED_RICE)
-    body = {"groceries": [{"name": g} for g in ("eggs", "rice", "spinach")], "servings": 2}
+    body = {"groceries": GROCERIES, "servings": 2}
     answer = client.post("/api/generate-ai", json=body).json()
     assert answer["failed"] is False
     assert answer["recipes"][0]["title"] == "Spinach Egg Fried Rice"
@@ -37,14 +42,21 @@ def test_ai_ideas_returns_three_dishes(fake_ai):
     fake_ai.append(
         {
             "ideas": [
-                {"title": "Spinach Egg Fried Rice", "kind": "pan dish"},
-                {"title": "Spinach Rice Soup", "kind": "soup"},
-                {"title": "Baked Spinach Rice Cakes", "kind": "bake"},
+                {"title": "Spinach Egg Fried Rice", "kind": "pan dish", "ingredients": ["eggs"]},
+                {"title": "Spinach Rice Soup", "kind": "soup", "ingredients": ["rice"]},
+                {"title": "Baked Spinach Rice Cakes", "kind": "bake", "ingredients": ["rice"]},
             ]
         }
     )
-    body = {"groceries": [{"name": g} for g in ("eggs", "rice", "spinach")]}
-    assert len(client.post("/api/ai-ideas", json=body).json()["ideas"]) == 3
+    assert len(client.post("/api/ai-ideas", json={"groceries": GROCERIES}).json()["ideas"]) == 3
+
+
+def test_ai_ideas_says_what_is_missing_when_nothing_fits(fake_ai):  # D-6
+    fajitas = {"ideas": [{"title": "Fajitas", "kind": "pan dish", "ingredients": ["tortillas"]}]}
+    fake_ai.extend([fajitas, fajitas])
+    answer = client.post("/api/ai-ideas", json={"groceries": GROCERIES}).json()
+    assert answer["ideas"] == []
+    assert answer["also_need"] == ["tortillas"]
 
 
 def test_ollama_not_running_is_reported(monkeypatch):
@@ -52,7 +64,7 @@ def test_ollama_not_running_is_reported(monkeypatch):
         raise ai_recipe.AIError("unavailable")
 
     monkeypatch.setattr(ai_recipe, "_chat", down)
-    answer = client.post("/api/generate-ai", json={"groceries": [{"name": "eggs"}]}).json()
+    answer = client.post("/api/generate-ai", json={"groceries": GROCERIES}).json()
     assert answer["failed"] is True
     assert "Ollama" in answer["message"]
 
@@ -61,8 +73,13 @@ def test_request_without_groceries_is_refused():  # FR-30
     assert client.post("/api/generate-ai", json={"groceries": []}).status_code == 422
 
 
-def test_describe_needs_a_few_words():
-    body = {"mode": "describe", "brief": "food"}
+def test_grocery_without_quantity_is_refused():  # FR-8
+    body = {"groceries": [{"name": "eggs", "unit": "piece"}]}
+    assert client.post("/api/generate-ai", json=body).status_code == 422
+
+
+def test_more_than_six_servings_is_refused():  # FR-43
+    body = {"groceries": GROCERIES, "servings": 7}
     assert client.post("/api/generate-ai", json=body).status_code == 422
 
 
