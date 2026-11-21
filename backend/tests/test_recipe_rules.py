@@ -1,0 +1,84 @@
+"""The recipe rules: which recipes must be kept and which dropped (test plan T-11 to T-29).
+
+Unit tests of `check()`, the function that decides whether a recipe written by the AI
+may be shown. A fake recipe goes in, and the test reads whether it was kept or dropped.
+Every expected result comes from the SRD, not from the code (Lecture 6).
+"""
+
+from app.models import AIRequest
+from app.services import ai_recipe
+
+
+def fridge(*groceries, flagged=(), appliances=None):
+    """What the user entered: groceries (name, or name with amount), flags and appliances."""
+    items = []
+    for g in groceries:
+        name, quantity, unit = g if isinstance(g, tuple) else (g, None, None)
+        items.append({"name": name, "quantity": quantity, "unit": unit, "flagged": name in flagged})
+    return AIRequest(groceries=items, appliances=appliances)
+
+
+def recipe(*ingredients, appliances=()):
+    """A recipe the fake AI wrote: (name, amount, unit) per ingredient."""
+    return {
+        "title": "Test dish",
+        "ingredients": [{"name": n, "amount": a, "unit": u} for n, a, u in ingredients],
+        "steps": ["Cook everything."],
+        "appliances": list(appliances),
+    }
+
+
+def is_kept(the_recipe, the_fridge):
+    """True if the app keeps the recipe, False if it drops it."""
+    return ai_recipe.check(the_recipe, the_fridge).ok
+
+
+# --- T-11: an ingredient the user does not have (FR-11) --------------------------------------
+
+
+def test_t11_recipe_with_missing_ingredient_is_dropped():  # FR-11
+    the_fridge = fridge("eggs", "rice")
+    with_chicken = recipe(("eggs", 2, "piece"), ("rice", 200, "g"), ("chicken", 150, "g"))
+    assert not is_kept(with_chicken, the_fridge)
+
+
+# --- T-29: the amount of a basic does not matter (FR-29) -------------------------------------
+
+
+def test_t29_lots_of_a_basic_is_kept():  # FR-29
+    the_fridge = fridge("eggs", "rice")
+    lots_of_salt = recipe(("eggs", 2, "piece"), ("rice", 200, "g"), ("salt", 500, "g"))
+    assert is_kept(lots_of_salt, the_fridge)
+
+
+# --- T-13: at least one flagged grocery (FR-13) ----------------------------------------------
+
+
+def test_t13_recipe_with_one_of_two_flagged_is_kept():  # FR-13
+    the_fridge = fridge("eggs", "spinach", "tomato", flagged=("spinach", "tomato"))
+    spinach_only = recipe(("eggs", 2, "piece"), ("spinach", 100, "g"))
+    assert is_kept(spinach_only, the_fridge)
+
+
+def test_t13_recipe_with_no_flagged_grocery_is_dropped():  # FR-13
+    the_fridge = fridge("eggs", "rice", "spinach", "tomato", flagged=("spinach", "tomato"))
+    neither = recipe(("eggs", 2, "piece"), ("rice", 200, "g"))
+    assert not is_kept(neither, the_fridge)
+
+
+# --- T-12: an appliance the user does not have (FR-12) ---------------------------------------
+
+
+def test_t12_recipe_needing_missing_appliance_is_dropped():  # FR-12
+    the_fridge = fridge("eggs", "rice", appliances=["pan"])
+    needs_oven = recipe(("eggs", 2, "piece"), ("rice", 200, "g"), appliances=["oven"])
+    assert not is_kept(needs_oven, the_fridge)
+
+
+# --- T-20: more of a grocery than the user has (FR-20) ---------------------------------------
+
+
+def test_t20_recipe_needing_more_than_entered_is_dropped():  # FR-20
+    the_fridge = fridge(("eggs", 2, "piece"), ("rice", 500, "g"))
+    four_eggs = recipe(("eggs", 4, "piece"), ("rice", 200, "g"))
+    assert not is_kept(four_eggs, the_fridge)
