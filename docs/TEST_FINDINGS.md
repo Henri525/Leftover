@@ -43,6 +43,19 @@ No test can pass until these exist. Developers build them, or the group drops th
 | Remembering basics and appliances on the device | FR-50 | `frontend/script.js` uses `sessionStorage` (this visit only) |
 | Message naming a grocery the AI cannot interpret | FR-46 | not in the code |
 
+## SDD does not match the code
+
+For whoever keeps the SDD (`docs/SDD.tex`, Section 1.2):
+
+| SDD | SDD says | Code does |
+| --- | --- | --- |
+| AD-2 | Ingredients are checked by identifiers from a fixed ingredient list; matching by name is explicitly rejected | Matches names (`app/services/names.py`, `check()` in `ai_recipe.py`) |
+| AD-3 | A cloud Language Model through an API | A local model with Ollama (`qwen2.5:3b`) |
+| AD-4 | The gateway gives up after 25 seconds, so NFR-5 (30 s) can hold | Waits up to 300 seconds per try (`OLLAMA_TIMEOUT_S` in `app/config.py`); seen as a 5-minute timeout in the system test |
+
+The tester's decisions on how Leftover is tested are drafted as AD-7 to AD-12 in
+`docs/SDD_testing_decisions.tex`, ready to paste after AD-6.
+
 ## Cleanups
 
 - Delete `app/services/spoonacular.py` (unused since the switch to Ollama, 0% test coverage).
