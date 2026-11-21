@@ -2,7 +2,7 @@
 
 POST /api/ai-ideas: three clearly different dishes for the request.
 POST /api/generate-ai: one recipe (for one of those dishes).
-POST /api/recipe-image: a photo for that recipe (Pixabay or Pexels).
+POST /api/recipe-image: a photo for that recipe (Pixabay).
 POST /api/ai-warmup: loads the model while the user is still typing."""
 
 import logging
@@ -26,12 +26,14 @@ log = logging.getLogger(__name__)
 async def ai_ideas(request: AIRequest) -> IdeasResponse:
     """Step 1 for the local AI: three clearly different dishes, planned in one call."""
     try:
-        ideas = await ai_recipe.plan_ideas(request)
+        plan = await ai_recipe.plan_ideas(request)
     except ai_recipe.AIError as error:
         log.warning("AI ideas failed (%s)", error.reason)
         message = ai_recipe.FAILURES[error.reason].format(model=ai_recipe.settings.ollama_model)
         return IdeasResponse(message=message)
-    return IdeasResponse(ideas=ideas)
+    if not plan.ideas and plan.extras:  # every dish the AI had in mind needs something else
+        return IdeasResponse(message=ai_recipe.NO_AI_RECIPE, also_need=plan.extras[:3])
+    return IdeasResponse(ideas=plan.ideas)
 
 
 @router.post("/generate-ai", response_model=GenerateResponse)

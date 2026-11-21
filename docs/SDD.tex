@@ -31,7 +31,7 @@
 
 Leftover has three layers. A layer calls only the layer directly below it. Inside the presentation layer, the screens use the two browser stores: only the Setup Screen uses the Device Store, and every screen uses the Visit Store. Inside the application layer, only the Recipe Service calls the Grocery Service, so the checks run on the server and cannot be skipped. The Language Model and the Image Model are outside the system. Only the Language Model Gateway calls the Language Model, and only the Image Model Gateway calls the Image Model, so no screen can reach either model.
 
-\paragraph{Physical split.} The presentation layer, with both browser stores, runs in the user's browser. The application and data layers run on the computer that runs Leftover, called the server here, and keep no data of a visit. Both models are outside the system: the Language Model in the cloud, reached through an API, and the Image Model as a separate program on the computer that runs Leftover.
+\paragraph{Physical split.} The presentation layer, with both browser stores, runs in the user's browser. The application and data layers run on the computer that runs Leftover, called the server here, and keep no data of a visit. Both models are outside the system: the Language Model as a separate program (Ollama) on the computer that runs Leftover, reached through its local API (\mbox{AD-3}), and the photo service Pixabay on the internet, which takes the place of the Image Model (\mbox{AD-5}).
 
 \begin{figure}[!ht]
   \centering
@@ -88,7 +88,7 @@ Leftover has three layers. A layer calls only the layer directly below it. Insid
 \hline
 \raggedright Ingredient List & \raggedright Fixed list with a German and an English name per entry; the eight basics of \mbox{FR-2} are entries marked as basics. & \raggedright \mbox{FR-2}, \mbox{FR-5}, \mbox{FR-11}, \mbox{FR-23}, \mbox{FR-46} & \raggedright \mbox{NFR-3} \tabularnewline
 \hline
-\raggedright Language Model Gateway & \raggedright Only caller of the Language Model; limits what is sent, waits at most 25 seconds and reads the answer. & \raggedright \mbox{FR-27}, \mbox{FR-34}, \mbox{FR-45}, \mbox{FR-49} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-5} \tabularnewline
+\raggedright Language Model Gateway & \raggedright Only caller of the Language Model; limits what is sent, waits at most 60 seconds and reads the answer. & \raggedright \mbox{FR-27}, \mbox{FR-34}, \mbox{FR-45}, \mbox{FR-49} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-5} \tabularnewline
 \hline
 \raggedright Image Model Gateway & \raggedright Only caller of the Image Model; limits what is sent, waits at most 60 seconds and reads the answer; leaves no image file on the computer that runs Leftover. & \raggedright \mbox{FR-51}, \mbox{FR-52} & \raggedright \mbox{NFR-3}, \mbox{NFR-4}, \mbox{NFR-6}, \mbox{NFR-7} \tabularnewline
 \hline
@@ -109,43 +109,43 @@ Each decision below is forced by the requirements it names. The components are t
 
 \paragraph{AD-1: Layered server between browser and models.} The browser runs only the presentation layer, and every call to a model passes through the application and data layers on the computer that runs Leftover, where the Recipe Service has the Grocery Service check every grocery again before it requests any candidate.
 \begin{description}
-  \item[Because:] \mbox{FR-30} and \mbox{FR-40} (check again at generate); \mbox{FR-11}, \mbox{FR-12}, \mbox{FR-13}, \mbox{FR-20} and \mbox{FR-26} (drop invalid recipes); \mbox{NFR-1} and \mbox{NFR-2} (show only valid recipes); \mbox{FR-51}, because the Image Model runs on the computer that runs Leftover (change list, Glossary) and a browser on another device cannot reach it; \mbox{NFR-3}, because one place limits what leaves the system.
-  \item[Rejected:] A page that runs the checks in the browser and calls both models from there. A changed or broken page could skip the checks of \mbox{FR-11} to \mbox{FR-13}, and it could not reach the Image Model from another device. The page would also have to contain the API key of the Language Model, where any user could read it.
+  \item[Because:] \mbox{FR-30} and \mbox{FR-40} (check again at generate); \mbox{FR-11}, \mbox{FR-12}, \mbox{FR-13}, \mbox{FR-20} and \mbox{FR-26} (drop invalid recipes); \mbox{NFR-1} and \mbox{NFR-2} (show only valid recipes); \mbox{FR-51}, because the API key of the photo service stays on the server (\mbox{AD-5}); \mbox{NFR-3}, because one place limits what leaves the system.
+  \item[Rejected:] A page that runs the checks in the browser and calls both models from there. A changed or broken page could skip the checks of \mbox{FR-11} to \mbox{FR-13}, and the page would have to contain the API key of the photo service, where any user could read it.
   \item[Cost:] A server must run for every visit; every generate adds a round trip between browser and server to the 30 seconds of \mbox{NFR-5}; because the server keeps no data of a visit, every generate call carries the selection, groceries, servings and language (AD-6).
 \end{description}
 
-\paragraph{AD-2: Groceries only from the fixed ingredient list.} The Grocery Service accepts a grocery only as an entry of the Ingredient List, and the Recipe Service sends the entries of the entered groceries and of the selected basics, each with an identifier, to the Language Model and accepts a recipe ingredient only if it carries the identifier of a sent entry [ASSUMPTION].
+\paragraph{AD-2: Groceries as typed names, compared by their words.} The Grocery Service accepts any grocery name made of letters, with a quantity and a unit. The Recipe Service sends the names of the entered groceries, with their quantities, and of the selected basics to the Language Model and compares every recipe ingredient with them word by word: an ingredient belongs to a grocery when all words of the shorter name appear in the longer one, apart from plural forms (``tomato'' matches ``cherry tomatoes'', ``egg'' does not match ``eggplant''). A basic is recognised from a fixed set of names for each basic; herbs count as the basic ``dried herbs and spices'' only when they are dried or ground.
 \begin{description}
-  \item[Because:] \mbox{FR-5}, \mbox{FR-23} and \mbox{FR-46} (selection from the list in German or English, refusal of any other text); \mbox{FR-2} and \mbox{FR-29} (the basics are list entries marked as basics, so their amounts are not checked); \mbox{FR-11} and \mbox{NFR-1} (compare recipe ingredients with what the user has); \mbox{NFR-3}, which allows entries of the list to be sent.
-  \item[Rejected:] Free text, or matching the returned names to the list by how similar they look. Both bring back the interpretation of names that change C1 removed, and a wrong match would let a recipe with a missing ingredient pass \mbox{FR-11}.
-  \item[Cost:] Someone has to write and keep the list, including the eight basics (\mbox{OQ-6}); a grocery that is not in the list cannot be entered at all (\mbox{FR-46}); a recipe whose ingredient the model names without a valid identifier is dropped instead of repaired, so fewer valid recipes may remain (\mbox{FR-19}).
-  \item[Answers \mbox{OQ-7}:] The Language Model names each ingredient by the identifier of a sent entry. An ingredient without such an identifier counts as not entered, and its recipe is dropped (\mbox{FR-11}). The recipe shows the list name in the chosen language (\mbox{FR-23}, \mbox{FR-47}).
-  \item[Answers \mbox{SDD-6}:] The eight basics of \mbox{FR-2} are entries of the Ingredient List, marked as basics, each with a German and an English name.
+  \item[Because:] \mbox{FR-5} (type in each grocery); \mbox{FR-11} and \mbox{NFR-1} (compare recipe ingredients with what the user has); \mbox{FR-2} and \mbox{FR-29} (basics are recognised by name, their amounts are not checked); \mbox{NFR-3}, because only the entered names, quantities and basics are sent.
+  \item[Rejected:] A fixed Ingredient List whose entries the Language Model must name by an identifier (the first version of this decision). A small model on the demo laptop (\mbox{AD-3}) does not copy identifiers reliably, so many valid recipes would be dropped, and someone would have to write and keep a list in two languages.
+  \item[Cost:] A wrong match is possible: ``cream'' on the list also matches ``cream cheese'' in a recipe, which lets that recipe pass \mbox{FR-11}. Names in German are accepted but not translated, so the model and the comparison work best with English names. \mbox{FR-23} and \mbox{FR-46} are not met as written and are open for the SRD (change list~1.2).
+  \item[Answers \mbox{OQ-7}:] Recipe ingredients are compared with the entered names by their words, not by identifiers. An ingredient that matches no grocery and no selected basic counts as not entered, and its recipe is dropped (\mbox{FR-11}).
+  \item[Answers \mbox{SDD-6}:] The basics of \mbox{FR-2} are not entries of a list but a fixed set of names per basic in the Recipe Service.
 \end{description}
 
-\paragraph{AD-3: Cloud Language Model through an API.} The Language Model Gateway requests the candidate recipes from a cloud Language Model through its API, not from a model on the computer that runs Leftover.
+\paragraph{AD-3: Local Language Model on the computer that runs Leftover.} The Language Model Gateway requests the recipes from a language model that runs in Ollama on the computer that runs Leftover (qwen2.5:3b by default), through its local API.
 \begin{description}
-  \item[Because:] \mbox{FR-27} and \mbox{FR-45} (candidates and conversions), \mbox{NFR-5} and \mbox{NFR-7}. The demo laptop must run the Image Model, which needs about 12 to 16 GB of memory; a local language model next to it would compete for that memory and slow down both, while a cloud model adds no load to the laptop.
-  \item[Rejected:] A local language model next to the Image Model, which would keep all data on the computer that runs Leftover.
-  \item[Cost:] The entered data leaves the system for a third-party provider (\mbox{NFR-3}, \mbox{OQ-2}); every generate costs a request (\mbox{OQ-3}); Leftover depends on the network and the provider (\mbox{FR-34}, \mbox{NFR-4}); the converted amounts are the model's estimates (\mbox{OQ-4}).
-  \item[Answers \mbox{SDD-3}:] The conversions of \mbox{FR-45} travel in the same request as the candidates. For every recipe ingredient the model also returns the amount in the unit the user entered for that grocery [ASSUMPTION], so one generate makes one request.
+  \item[Because:] \mbox{NFR-3}, because the entered data does not leave the computer that runs Leftover; no cost per request; no API key in the system. The reason for a cloud model in the first version, the memory needed by a local Image Model, no longer applies, because photos come from Pixabay (\mbox{AD-5}).
+  \item[Rejected:] A cloud language model through an API. It answers faster, but every generate sends the user's data to a third-party provider and costs a request.
+  \item[Cost:] The answer time depends on the demo laptop; on an Apple M2 Pro with 16 GB, three recipes take about 8 to 20 seconds when the model is loaded, and longer after a retry, so \mbox{NFR-5} is not always met (change list~1.2). The model must be downloaded once and Ollama must run, otherwise the notice of \mbox{FR-34} appears.
+  \item[Answers \mbox{SDD-3}:] The conversions of \mbox{FR-45} travel in the same request as the recipe: the model is told to give each entered grocery in the unit the user entered. The Recipe Service converts g and kg, ml and l itself (1 ml counts as 1 g) and asks the model once more when a grocery comes back in another kind of unit (grams instead of pieces).
 \end{description}
 
-\paragraph{AD-4: One client component per external model.} Each model has exactly one client component, the Language Model Gateway and the Image Model Gateway, and no other component calls a model.
+\paragraph{AD-4: One client component per external service.} Each external service has exactly one client component, the Language Model Gateway and the Image Model Gateway (for Pixabay), and no other component calls it.
 \begin{description}
-  \item[Because:] \mbox{NFR-3}, parts (a) and (b), because what is sent to each model is limited in one place; \mbox{FR-34}, \mbox{FR-49}, \mbox{FR-52} and \mbox{NFR-4}, because a failure or an unreadable answer becomes one notice; \mbox{NFR-5} and \mbox{NFR-7}, because one place sets the waiting time.
-  \item[Rejected:] The Recipe Service and the Image Service each call their model directly.
-  \item[Cost:] A valid answer that arrives after the limit is thrown away, even when it would still have fitted into the 30 seconds of \mbox{NFR-5}.
-  \item[Answers \mbox{SDD-2}:] The Language Model counts as not available when it has not answered within 25 seconds [ASSUMPTION], so the checks and the round trip still fit into the 30 seconds of \mbox{NFR-5}. The Image Model counts as not available after 60 seconds [ASSUMPTION]. The gateway then reports a failure, and the Recipe Screen shows the notice of \mbox{FR-34} or \mbox{FR-52}.
+  \item[Because:] \mbox{NFR-3}, parts (a) and (b), because what is sent to each service is limited in one place; \mbox{FR-34}, \mbox{FR-49}, \mbox{FR-52} and \mbox{NFR-4}, because a failure or an unreadable answer becomes one notice; \mbox{NFR-5} and \mbox{NFR-7}, because one place sets the waiting time.
+  \item[Rejected:] The Recipe Service and the Image Service each call their service directly.
+  \item[Cost:] A valid answer that arrives after the limit is thrown away.
+  \item[Answers \mbox{SDD-2}:] The Language Model counts as not available when it has not answered within 60 seconds [ASSUMPTION]. A second try after a broken rule starts only if the first answer came within 30 seconds, so one recipe never takes much longer than 90 seconds. The photo service counts as not available after 25 seconds. The gateway then reports a failure, and the Recipe Screen shows the notice of \mbox{FR-34}, or the recipe without a photo (\mbox{FR-52}).
 \end{description}
 
-\paragraph{AD-5: Images only on click, separate from generate.} Generate requests no images; when the user clicks a recipe card, the Recipe Screen sends that recipe to the Image Service, which requests its image and returns it, and the Recipe Screen keeps the image only in the memory of the page, not in the Visit Store.
+\paragraph{AD-5: Photos from Pixabay, loaded after each recipe.} Instead of generating an image, the Image Service searches the photo service Pixabay for a food photo that matches the recipe title and its main ingredients. The Recipe Screen asks for the photo as soon as a recipe is shown, one recipe after another, and names the photos already on the page so that two recipes do not get the same photo. The photo is shown with the photographer and a link to Pixabay, and kept only in the memory of the page.
 \begin{description}
-  \item[Because:] \mbox{FR-51} (image on click); \mbox{FR-52} (the recipe stays without an image); \mbox{NFR-5} (30 seconds for the recipe text only); \mbox{NFR-7} (60 seconds per image); \mbox{NFR-3}, part (b) (only the clicked recipe's name and ingredients are sent); \mbox{NFR-6} (images only for the visit).
-  \item[Rejected:] Generating the images of all shown recipes as part of generate.
-  \item[Cost:] The user waits up to 60 seconds after the first click on a card; an image is gone when the tab closes or the page reloads, so a later click requests it again; the Recipe Screen has to show an image that arrives after the recipe is shown.
-  \item[Answers \mbox{SDD-4}:] A second click on the same card shows the kept image without a new request. If the first request failed, a new click requests the image again.
-  \item[Answers \mbox{SDD-7}:] The Recipe Screen keeps generated images only in the memory of the page, not in the Visit Store. They are gone when the tab closes or the page reloads, and a later click requests the image again, as for \mbox{SDD-4}.
+  \item[Because:] \mbox{FR-51} and \mbox{FR-52} (a picture, and the recipe stays without one if none is found); \mbox{NFR-7} (a photo search takes about a second, far less than an image model); \mbox{NFR-3}, part (b) (only the recipe title and ingredient names are sent, no data about the user); \mbox{NFR-6} (photos only for the visit). Ollama no longer runs image models, which ruled out a local Image Model.
+  \item[Rejected:] A local Image Model on click, as in the first version of this decision: it needed 12 to 16 GB of memory next to the Language Model and up to a minute per image. A cloud image model: it costs per image.
+  \item[Cost:] The photo shows a similar dish, not the recipe itself; Pixabay needs a free API key; its terms ask that search results are cached for 24 hours, so the Image Service keeps the last searches in memory for that time, and that the source is named on the page. \mbox{FR-51} (image on click) is changed in change list~1.2.
+  \item[Answers \mbox{SDD-4}:] The photo is loaded once, when the recipe is shown; the recipe sheet shows the same photo without a new request.
+  \item[Answers \mbox{SDD-7}:] The Recipe Screen keeps the photos only in the memory of the page, not in the Visit Store. They are gone when the tab closes or the page reloads.
 \end{description}
 
 \paragraph{AD-6: Visit data in the browser's session storage; basics and appliances in the browser.} The server keeps no data of a visit: the Visit Store keeps the selection, groceries, servings, language and recipes in the browser's session storage, which is cleared when the tab or window closes, generated images stay only in the memory of the page (AD-5), and the remembered basics and appliances are kept only in the Device Store in the browser.
@@ -154,6 +154,16 @@ Each decision below is forced by the requirements it names. The components are t
   \item[Rejected:] A Visit Store on the server that deletes a visit after a time without requests. The server cannot see a tab close, so the data would stay on the server after the visit until the time runs out.
   \item[Cost:] Every generate call carries the selection, groceries, servings and language, and every image request carries the clicked recipe; a second tab starts a visit of its own; the remembered selection is lost when the user deletes the browser data or uses another browser or device.
   \item[Answers \mbox{SDD-5}:] The server never keeps data of a visit, so it does not need to know when a visit ends. The browser clears the Visit Store when the tab or window closes.
+\end{description}
+
+
+% AD-7 to AD-12 (test decisions) from docs/SDD_testing_decisions.tex are inserted here.
+
+\paragraph{AD-13: Plan three dishes first, then write them at the same time.} Generate makes two kinds of request. First the Recipe Service asks the Language Model for three different dishes, each with the list of ingredients it needs, and drops every planned dish that needs an ingredient the user has not entered or an oven the user has not selected, before any recipe is written. Then the Web UI asks for the three recipes at the same time, one for each planned dish, and shows each recipe as soon as it has passed the checks of \mbox{FR-11} to \mbox{FR-13} and \mbox{FR-20}. When all are back, the Web UI shows the recipes with the most flagged groceries first.
+\begin{description}
+  \item[Because:] \mbox{NFR-5}, because three short requests at the same time are faster on the demo laptop than one long answer with six candidates; \mbox{FR-11} and \mbox{FR-35}, because the system tests found that the model planned dishes such as fajitas that need groceries the user does not have, so every recipe was dropped; \mbox{FR-14}, because three planned dishes are clearly different instead of the same dish three times; \mbox{FR-21}, by the order at the end.
+  \item[Rejected:] One request for up to six candidates, as in \mbox{FR-27}: a small model writes six full recipes too slowly and makes more of them alike.
+  \item[Cost:] Each recipe is checked on its own, so the ranking of \mbox{FR-21} and \mbox{FR-28} happens in the Web UI after all three are back, and there are never more than three candidates (\mbox{FR-27} is changed in change list~1.2). When no planned dish fits, the user sees ``no valid recipe'' with the groceries the dishes would have needed.
 \end{description}
 
 \section{Design}
@@ -220,7 +230,7 @@ Figure~\ref{fig:components} shows Leftover as eight components, grouped by where
 \hline
 \raggedright IIngredientEntries & \raggedright Ingredient List & \raggedright Grocery Service, Recipe Service & \raggedright Entries with German and English names and the mark for basics. \tabularnewline
 \hline
-\raggedright ICandidates & \raggedright Language Model Gateway & \raggedright Recipe Service & \raggedright Up to six candidates with converted amounts, or a failure after 25 seconds. \tabularnewline
+\raggedright ICandidates & \raggedright Language Model Gateway & \raggedright Recipe Service & \raggedright Three planned dishes, then one checked recipe per dish, or a failure after 60 seconds (\mbox{AD-13}). \tabularnewline
 \hline
 \raggedright IImageGeneration & \raggedright Image Model Gateway & \raggedright Image Service & \raggedright An image for a recipe name and its ingredients, or a failure after 60 seconds. \tabularnewline
 \hline
@@ -249,7 +259,7 @@ Figure~\ref{fig:seq-generate} shows what happens when the user presses generate.
   \item[Start (1--4):] The user presses generate (\mbox{FR-9}). The Web UI reads the selection, groceries, servings and language from the Browser Store and sends them in one call to the Recipe Service (\mbox{FR-10}).
   \item[Check again (5--8):] The Recipe Service asks the Grocery Service to check every grocery again (\mbox{FR-30}, \mbox{FR-40}). In the loop [each grocery], the Grocery Service checks each grocery against the Ingredient List (\mbox{FR-46}). It returns the check result: the refusals with their reasons, if any (\mbox{FR-36}).
   \item[Request (11--14):] The Recipe Service reads the entries of the entered groceries and selected basics from the Ingredient List. It sends them, with the appliances, flags, servings and language, to the Language Model Gateway (\mbox{FR-27}, \mbox{NFR-3}), which alone calls the Language Model (\mbox{AD-4}).
-  \item[Wait and check (15):] The gateway waits at most 25 seconds and checks that the answer can be read as recipes (\mbox{FR-49}, \mbox{NFR-4}).
+  \item[Wait and check (15):] The gateway waits at most 60 seconds and checks that the answer can be read as recipes (\mbox{FR-49}, \mbox{NFR-4}).
   \item[Candidates (19--20):] Only in the [else] branch does the Language Model's answer arrive (19). The gateway returns up to six candidates, each ingredient with an identifier and a converted amount (\mbox{FR-27}, \mbox{FR-45}).
   \item[Drop (21):] The Recipe Service drops every candidate with an identifier that was not sent (\mbox{FR-11}), an appliance not selected (\mbox{FR-12}), more than an entered quantity for the chosen servings (\mbox{FR-20}, \mbox{FR-26}) or none of the flagged groceries (\mbox{FR-13}). The amounts of basics are not checked (\mbox{FR-29}). This keeps \mbox{NFR-1} and \mbox{NFR-2}.
   \item[Rank (22--23):] The Recipe Service ranks the rest by the number of flagged groceries and keeps the best three (\mbox{FR-21}, \mbox{FR-28}). It returns up to three valid recipes, best first, as IRecipes offers (Section~2.1).
@@ -265,7 +275,7 @@ Figure~\ref{fig:seq-generate} shows what happens when the user presses generate.
 \hline
 \raggedright [refused]: no grocery entered, or a grocery refused & 9--10 & \raggedright One message that names every refused grocery with its reason. Neither the Language Model Gateway nor the Language Model receives a message. & \raggedright \mbox{FR-30}, \mbox{FR-33}, \mbox{FR-36}, \mbox{FR-40}, \mbox{FR-46} \tabularnewline
 \hline
-\raggedright [no answer within 25~s or unreadable] & 15--18 & \raggedright A short notice instead of recipes. The Language Model sends no return in this branch, and no recipe reaches the Web UI. & \raggedright \mbox{FR-34}, \mbox{FR-49}, \mbox{NFR-4} \tabularnewline
+\raggedright [no answer within 60~s or unreadable] & 15--18 & \raggedright A short notice instead of recipes. The Language Model sends no return in this branch, and no recipe reaches the Web UI. & \raggedright \mbox{FR-34}, \mbox{FR-49}, \mbox{NFR-4} \tabularnewline
 \hline
 \raggedright [none left] & 24 & \raggedright ``no valid recipe''. & \raggedright \mbox{FR-35} \tabularnewline
 \hline
@@ -276,7 +286,7 @@ Figure~\ref{fig:seq-generate} shows what happens when the user presses generate.
 \end{tabular}
 \end{center}
 
-\paragraph{Time.} The gateway gives up after 25 seconds (15, \mbox{AD-4}), so the checks before and after the request still fit into the 30 seconds of \mbox{NFR-5}. The Web UI never receives more than three recipes (23).
+\paragraph{Time.} The gateway gives up after 60 seconds (15, \mbox{AD-4}) and starts a second try only within the first 30 seconds. With a loaded model the recipes usually arrive within 8 to 20 seconds; the limit of \mbox{NFR-5} is changed in change list~1.2. The Web UI never receives more than three recipes (23). Section~2.2 and Figure~\ref{fig:seq-generate} still show one request for up to six candidates; the two steps of \mbox{AD-13} are not drawn yet.
 
 \clearpage
 
@@ -470,7 +480,7 @@ The table of components has one row for each of the twelve components of Section
 
 \begin{description}
   \item[SDD-1] Which layers run on the user's device and which on the computer that runs Leftover? \emph{Answered in Section 1.1, Physical split:} the presentation layer, with the Device Store and the Visit Store, runs in the user's browser; the application and data layers run on the computer that runs Leftover.
-  \item[SDD-2] When does a model count as ``not available''? FR-34 and FR-52 set no waiting time, while NFR-5 and NFR-7 limit the response time to 30 and 60 seconds. \emph{Answered in Section 1.2, AD-4:} after 25 seconds for the Language Model [ASSUMPTION], so the checks and the round trip still fit into NFR-5, and after 60 seconds for the Image Model [ASSUMPTION].
+  \item[SDD-2] When does a model count as ``not available''? FR-34 and FR-52 set no waiting time, while NFR-5 and NFR-7 limit the response time to 30 and 60 seconds. \emph{Answered in Section 1.2, AD-4:} after 60 seconds for the Language Model [ASSUMPTION], with a second try only within the first 30 seconds, and after 25 seconds for the photo service.
   \item[SDD-3] Does the conversion of FR-45 travel in the same request as the candidate recipes, or in extra requests? Extra requests add to the time of NFR-5 and to the volume of OQ-3. \emph{Answered in Section 1.2, AD-3:} the conversion travels in the same request as the candidates.
   \item[SDD-4] When the user clicks the same recipe card again, does Leftover show the kept image or generate a new one? FR-51 does not say. \emph{Answered in Section 1.2, AD-5:} a second click shows the kept image; after a failed request, a new click requests the image again.
   \item[SDD-5] The Visit Store is now on the server. How does the server know that a visit has ended, which NFR-6 tests by closing the page or window, and when does it delete the data of that visit? \emph{Answered in Sections 1.1 and 1.2, AD-6:} the Visit Store is in the browser's session storage, which is cleared when the tab or window closes; the server keeps no data of a visit.
