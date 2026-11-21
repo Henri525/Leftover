@@ -1,6 +1,6 @@
 # Test findings
 
-Status: 21 November 2026 · Tester: Muaz · Branch: `testing/muaz`
+Status: 21 November 2026 (updated 11:35) · Tester: Muaz · Branch: `testing/muaz`
 
 The core of Leftover works and handles AI failures well. Five defects are proven by failing
 tests. Every expected result in the tests comes from the SRD (`docs/SRD.pdf`), not from the code.
@@ -38,12 +38,32 @@ No test can pass until these exist. Developers build them, or the group drops th
 - README: add Windows setup (`uv sync` needs `--python 3.12` on Windows).
 - Two deprecation warnings in every test run (pytest-asyncio loop scope, FastAPI `TestClient`).
 
+## Review of the existing tests
+
+The 111 existing tests (52 test functions) were reviewed with the checklist from Lecture 6
+("Reviewing the agent's tests"). No test is skipped or deleted and every import exists.
+The rule checks are well tested: switching off the check for missing ingredients (FR-11)
+on purpose makes 3 existing tests fail.
+
+Suggestions for the authors (the team decides; the tester does not edit these files):
+
+- Add `# FR-n` to each test that checks a requirement; today only 1 of 52 does.
+- Messages are compared with the code's own text (for example
+  `response.message == ai_recipe.NO_AI_RECIPE`), so any wording passes. Replacing the
+  "no recipe" message with the bare word "Error." left all 111 tests green.
+  Closed by the new `tests/test_messages.py` (FR-35, FR-36), which fails on that change.
+- A few asserts pass for almost any value, e.g. `assert recipe.tips and recipe.storage`.
+- `pytest.importorskip("fastapi")` in `tests/test_api.py` would skip the file silently;
+  FastAPI is always installed, so it can be removed.
+
 ## Works well (passing tests)
 
 - Every kind of AI failure gives a short notice of at most 20 words and no recipes
   (`tests/test_ai_failures.py`, 11 tests; FR-34, FR-49, NFR-4).
 - Recipes with an ingredient the user does not have are dropped; a large amount of a basic
   such as salt does not drop a recipe (`tests/test_recipe_rules.py`; FR-11, FR-29).
+- When no recipe is left, the user is told so with a reason; every refusal (no grocery,
+  quantity 0, quantity as text) states its reason (`tests/test_messages.py`; FR-35, FR-36).
 - Servings 1 and 6 are accepted, 0 is refused; quantities 0, -1 and text are refused,
   0.01 is accepted; no appliances is accepted (`tests/test_boundaries.py`; FR-31, FR-32, FR-43).
 
