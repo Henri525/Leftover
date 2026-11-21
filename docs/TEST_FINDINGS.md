@@ -1,6 +1,6 @@
 # Test findings
 
-Status: 21 November 2026 (updated 12:00) · Tester: Muaz · Branch: `testing/muaz`
+Status: 21 November 2026 (updated 12:20) · Tester: Muaz · Branch: `testing/muaz`
 
 The core of Leftover works and handles AI failures well. Five defects are proven by failing
 tests. Every expected result in the tests comes from the SRD (`docs/SRD.pdf`), not from the code.
@@ -15,6 +15,18 @@ Run `cd backend && uv run pytest` to reproduce them.
 | D-3 | A recipe using one of two flagged groceries is dropped. The code demands every flagged grocery; the SRD asks for at least one. | FR-13 | `tests/test_recipe_rules.py::test_t13_recipe_with_one_of_two_flagged_is_kept` | `app/services/ai_recipe.py`, lines 361–365 (`missing_flagged`) | Group: fix the code or change the SRD |
 | D-4 | 7 servings are accepted; the app allows 1 to 20. | FR-43 | `tests/test_boundaries.py::test_t43_servings_just_outside_are_refused[7]` | `app/models.py`, line 133 | Group: 1–6 or 1–20 |
 | D-5 | The default is 2 servings. | FR-44 | `tests/test_boundaries.py::test_t44_no_servings_means_one` | `app/models.py`, line 133 | Group: 1 or 2 |
+
+## Found in system tests (real app in the browser, real Ollama on GPU, 21 Nov 2026)
+
+| # | Finding | SRD | How to reproduce | Who acts |
+| --- | --- | --- | --- | --- |
+| D-6 | With eggs, chicken, tomatoes and cheese, 0 usable recipes in 2 of 2 runs. The planning step picks dishes the fridge cannot make (fajitas, skewers, stew); the AI then adds basil, sour cream or lemon juice, and repeats the same mistake on the retry. The rule check correctly refuses them, so the user gets nothing. | FR-14, NFR-5 | Enter those four, flag chicken, Generate; watch `AI try` lines in the server log | Developers: make the planning step use only the fridge, or plan a new dish instead of retrying the same one |
+| D-7 | A recipe card says "Needs stove", but a step heats oil "in a non-stick pan"; the pan is not listed. Matters once the appliance check (D-1) exists. | FR-17 | Eggs, rice, spinach; spinach flagged; open "Buttermilk Spinach Pancakes" (AI output varies) | Developers: derive appliances from the steps, or check that they match |
+| NFR-5 | Response time: 8 s (3 recipes), then a 5-minute timeout (0 recipes), then 36 s (0 recipes). The code waits up to 300 s per try, so the 30 s target in the SRD is not what the app is built for. | NFR-5 | Runs above | Group: relax NFR-5 or change the setup |
+
+Observations (no SRD requirement broken): the "Add at least one ingredient first." message appears at the bottom while the page jumps to the input at the top, so a user can miss it; a recipe titled "Buttermilk Spinach Pancakes" contains no buttermilk; "sauce" in a stew made from the user's tomatoes was rejected as a missing ingredient, which may be too strict.
+
+Confirmed in the real app: the AI-unavailable notice (FR-34, 14 words), the "nothing fits" message with a reason (FR-35, FR-36), refusing generate without groceries (FR-30), removing and unflagging groceries (FR-38, FR-39), and never showing a recipe with a missing ingredient (FR-11).
 
 When a defect is fixed, its test turns green. If the group changes the SRD instead, the test is
 changed to match the new SRD.
