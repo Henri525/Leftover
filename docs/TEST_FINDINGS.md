@@ -1,6 +1,6 @@
 # Test findings
 
-Status: 21 November 2026 (updated 11:35) · Tester: Muaz · Branch: `testing/muaz`
+Status: 21 November 2026 (updated 12:00) · Tester: Muaz · Branch: `testing/muaz`
 
 The core of Leftover works and handles AI failures well. Five defects are proven by failing
 tests. Every expected result in the tests comes from the SRD (`docs/SRD.pdf`), not from the code.
@@ -55,6 +55,25 @@ Suggestions for the authors (the team decides; the tester does not edit these fi
 - A few asserts pass for almost any value, e.g. `assert recipe.tips and recipe.storage`.
 - `pytest.importorskip("fastapi")` in `tests/test_api.py` would skip the file silently;
   FastAPI is always installed, so it can be removed.
+
+## Mutation testing
+
+15 small deliberate bugs ("mutants") were put into the key rules, one at a time, and all tests
+were run after each (Lecture 6, "Mutation Analysis"; only key rules, as in MedChat AD-12).
+Reproduce with `cd backend && uv run python mutation/run_mutants.py` (about a minute).
+
+| Test suite | Mutants killed | Score |
+| --- | --- | --- |
+| Existing 111 tests only | 9 of 15 | 60% |
+| With the new tests | 12 of 15 | 80% |
+| After closing a gap found by mutation (recipes without steps, FR-16) | 13 of 15 | 87% |
+
+Survivors:
+
+- M-5: the low-carb limit can be raised from 35 g to 350 g carbs unnoticed. Diets are not in
+  the SRD, so there is no requirement to test against; a test belongs with the diet feature.
+- M-15: "model not downloaded" is reported as "Ollama not running". The user still gets a short
+  notice (FR-34 holds), only the advice is less helpful; accepted as a harmless survivor.
 
 ## Works well (passing tests)
 

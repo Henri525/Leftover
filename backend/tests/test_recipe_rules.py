@@ -66,6 +66,23 @@ def test_t13_recipe_with_no_flagged_grocery_is_dropped():  # FR-13
     assert not is_kept(neither, the_fridge)
 
 
+# --- T-15/T-16: a recipe must have ingredients and steps (FR-15, FR-16) ----------------------
+# Added after mutation testing: switching this check off (mutant M-8) passed every test before.
+
+
+def test_t16_recipe_without_steps_is_dropped():  # FR-16
+    the_fridge = fridge("eggs", "rice")
+    no_steps = recipe(("eggs", 2, "piece"), ("rice", 200, "g"))
+    no_steps["steps"] = []
+    assert not is_kept(no_steps, the_fridge)
+
+
+def test_t15_recipe_without_ingredients_is_dropped():  # FR-15
+    the_fridge = fridge("eggs", "rice")
+    no_ingredients = recipe()
+    assert not is_kept(no_ingredients, the_fridge)
+
+
 # --- T-12: an appliance the user does not have (FR-12) ---------------------------------------
 
 
