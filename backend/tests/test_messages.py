@@ -1,0 +1,69 @@
+"""What the user reads when there is no recipe or the input is refused (test plan T-35, T-36).
+
+The existing tests compare these messages with the code's own text, so any wording passes,
+even a bare "Error.". These tests check what the SRD asks for instead (Lecture 6: the
+requirement is the oracle):
+
+- FR-35: when no recipe is left after the checks, the user is told there is no valid recipe
+- FR-36: every message that refuses a grocery or refuses to generate states its reason
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import ai_recipe
+from tests.test_ai_recipe import answer
+
+client = TestClient(app)
+
+
+def words(text):
+    return text.split()
+
+
+def says_no_recipe(message):
+    """FR-35: the message tells the user that no recipe could be made."""
+    text = message.lower()
+    return "recipe" in text and any(w in text for w in ("no ", "not ", "could not", "couldn't"))
+
+
+def gives_a_reason(message):
+    """FR-36: a real sentence, not a bare word like "Error." (at least 4 words)."""
+    return len(words(message)) >= 4
+
+
+# --- T-35: no valid recipe left (FR-35) ------------------------------------------------------
+
+
+def test_t35_no_valid_recipe_is_said_with_a_reason(monkeypatch):  # FR-35, FR-36
+    """The AI keeps writing a recipe with chicken, which the user does not have."""
+
+    async def always_chicken(messages, schema=None):
+        return answer("Chicken Rice", ("chicken", 200, "g"), ("rice", 200, "g"))
+
+    monkeypatch.setattr(ai_recipe, "_chat", always_chicken)
+    body = {"groceries": [{"name": "eggs"}, {"name": "rice"}]}
+    result = client.post("/api/generate-ai", json=body).json()
+
+    assert result["recipes"] == []
+    assert says_no_recipe(result["message"])
+    assert gives_a_reason(result["message"])
+
+
+# --- T-36: every refusal states its reason (FR-36) -------------------------------------------
+
+
+REFUSALS = {
+    "no grocery entered": {"groceries": []},
+    "quantity 0": {"groceries": [{"name": "eggs", "quantity": 0, "unit": "piece"}]},
+    "quantity is text": {"groceries": [{"name": "eggs", "quantity": "abc", "unit": "piece"}]},
+}
+
+
+@pytest.mark.parametrize("case", REFUSALS)
+def test_t36_refusal_states_its_reason(case):  # FR-36
+    response = client.post("/api/generate-ai", json=REFUSALS[case])
+    assert response.status_code == 422
+    message = response.json()["detail"][0]["msg"]
+    assert gives_a_reason(message)
