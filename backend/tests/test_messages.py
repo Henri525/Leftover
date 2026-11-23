@@ -43,7 +43,12 @@ def test_t35_no_valid_recipe_is_said_with_a_reason(monkeypatch):  # FR-35, FR-36
         return answer("Chicken Rice", ("chicken", 200, "g"), ("rice", 200, "g"))
 
     monkeypatch.setattr(ai_recipe, "_chat", always_chicken)
-    body = {"groceries": [{"name": "eggs"}, {"name": "rice"}]}
+    body = {
+        "groceries": [
+            {"name": "eggs", "quantity": 6, "unit": "piece"},
+            {"name": "rice", "quantity": 500, "unit": "g"},
+        ]
+    }
     result = client.post("/api/generate-ai", json=body).json()
 
     assert result["recipes"] == []

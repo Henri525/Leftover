@@ -31,7 +31,12 @@ def fake_ai(monkeypatch):
 
 def send(**fields):
     """Press Generate with eggs, rice and spinach, plus the fields being tested."""
-    body = {"groceries": [{"name": g} for g in ("eggs", "rice", "spinach")], **fields}
+    groceries = [
+        {"name": "eggs", "quantity": 6, "unit": "piece"},
+        {"name": "rice", "quantity": 500, "unit": "g"},
+        {"name": "spinach", "quantity": 300, "unit": "g"},
+    ]
+    body = {"groceries": groceries, **fields}
     return client.post("/api/generate-ai", json=body).status_code
 
 
@@ -58,7 +63,7 @@ def test_t43_servings_just_outside_are_refused(servings):  # FR-43
 
 
 def test_t44_no_servings_means_one():  # FR-44
-    request = AIRequest(groceries=[{"name": "eggs"}])
+    request = AIRequest(groceries=[{"name": "eggs", "quantity": 6, "unit": "piece"}])
     assert request.servings == 1
 
 

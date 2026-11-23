@@ -20,7 +20,12 @@ from app.models import AIRequest
 from app.services import ai_recipe
 
 client = TestClient(app)
-EGGS_AND_RICE = {"groceries": [{"name": "eggs"}, {"name": "rice"}]}
+EGGS_AND_RICE = {
+    "groceries": [
+        {"name": "eggs", "quantity": 6, "unit": "piece"},
+        {"name": "rice", "quantity": 500, "unit": "g"},
+    ]
+}
 
 
 # --- the fake Ollama ------------------------------------------------------------------

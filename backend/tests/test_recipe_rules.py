@@ -8,12 +8,14 @@ Every expected result comes from the SRD, not from the code (Lecture 6).
 from app.models import AIRequest
 from app.services import ai_recipe
 
+PLENTY = {"eggs": (12, "piece")}  # a name alone means: more than any recipe needs
+
 
 def fridge(*groceries, flagged=(), appliances=None):
     """What the user entered: groceries (name, or name with amount), flags and appliances."""
     items = []
     for g in groceries:
-        name, quantity, unit = g if isinstance(g, tuple) else (g, None, None)
+        name, quantity, unit = g if isinstance(g, tuple) else (g, *PLENTY.get(g, (2, "kg")))
         items.append({"name": name, "quantity": quantity, "unit": unit, "flagged": name in flagged})
     return AIRequest(groceries=items, appliances=appliances)
 

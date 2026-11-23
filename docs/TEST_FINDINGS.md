@@ -1,12 +1,40 @@
 # Test findings
 
-Status: 21 November 2026 (updated 12:20) · Tester: Muaz · Branch: `testing/muaz`
+Status: 23 November 2026 (regression round after the fixes of 21 Nov) · Tester: Muaz · Branch: `testing/muaz`
 
-The core of Leftover works and handles AI failures well. Five defects are proven by failing
-tests. Every expected result in the tests comes from the SRD (`docs/SRD.pdf`), not from the code.
-Run `cd backend && uv run pytest` to reproduce them.
+All defects D-1 to D-5 are fixed: the tests that proved them pass on `main` since the team's
+fix of 21 November (commit 68983ba, see `docs/CHANGES_1.2.md`). D-6 and D-7 are fixed in the code
+and still need a system test with the real model. Every expected result in the tests comes from
+the SRD (`docs/SRD.pdf`), not from the code. Run `cd backend && uv run pytest` to reproduce.
 
-## Defects proven by failing tests
+## Regression round (23 November 2026)
+
+The tester's 33 tests were run against the new `main`. Their inputs were updated because a
+grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was changed.
+
+| Result | Before the fix (21 Nov) | After the fix (23 Nov) |
+| --- | --- | --- |
+| Tester's tests | 28 pass, 5 fail (D-1 to D-5) | 33 pass |
+| Whole suite | 132 tests | 158 pass |
+| Mutation score (`mutation/run_mutants.py`) | 13 of 15 (87%) | 16 of 18 (89%); 3 new mutants for the new appliance check, amount check and default servings, all killed |
+
+| # | Status |
+| --- | --- |
+| D-1 Appliances not checked (FR-12) | Fixed, test passes |
+| D-2 Amounts not checked (FR-20) | Fixed, test passes |
+| D-3 Flagged rule too strict (FR-13) | Fixed, test passes |
+| D-4 7 servings accepted (FR-43) | Fixed, test passes |
+| D-5 Default 2 servings (FR-44) | Fixed, test passes |
+| D-6 Planned dishes need missing groceries | Fixed in the code; system test with real Ollama open |
+| D-7 Appliance list incomplete (FR-17) | Fixed in the code (appliances also read from the steps); system test open |
+| Quantity field, kitchen step (FR-1 to FR-3, FR-6, FR-50) | Built; system test open |
+
+Open from the team's change list: the group decisions on NFR-5 (proposal: 60 s on the demo
+laptop), FR-23 and FR-46, and the SRD update by Analysis.
+
+The sections below are the findings of 21 November, kept for the record.
+
+## Defects proven by failing tests (21 Nov, all fixed since)
 
 | # | Defect | SRD | Failing test | Where in the code | Who acts |
 | --- | --- | --- | --- | --- | --- |
