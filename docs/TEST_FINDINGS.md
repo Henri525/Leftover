@@ -47,6 +47,13 @@ grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was ch
 
 | S-9 | Changed the amount of eggs from 6 to 12; tried to add eggs without a quantity | Amount change works (FR-37); a grocery without a quantity never reaches the list, it is refused at once with its name. The backend also names every refused grocery in one answer (checked through the API), so FR-33 holds |
 | S-10 | Eggs 12 piece, rice 500 g, spinach 300 g, tomatoes 4 piece; spinach and tomatoes flagged; 3 servings | Cards say "3 servings" (FR-25). Only 2 recipes came back and the page said "The AI managed 2 recipes this time" (FR-19). FR-21 (order by flagged groceries) could not be judged, as both recipes used both flagged groceries. The third recipe was lost over the tomato unit (D-9); a planned dish was dropped for "dried chili peppers" (D-8) |
+| S-11 | Eggs 6 piece, rice 500 g; quit Ollama, pressed Generate; started Ollama, pressed Generate again | Notice "The local AI (Ollama) is not running…" (FR-34); the list stayed with the same amounts (FR-41); after restarting Ollama 3 recipes without re-typing. A new tab starts with an empty list but keeps the kitchen selection (NFR-6, FR-50). The planned "Egg Toast" was written without bread (D-6 fix holds) and lists stove, pan, pot as in its steps (D-7 fix holds) |
+
+Quality observations from the real model (no SRD requirement broken, so not defects): titles that do not
+fit the recipe ("Egg Toast" without toast, "Buttermilk Spinach Pancakes" without buttermilk, "Tomato
+Basil Sauce" without basil); a single serving that uses the whole fridge (500 g rice and 6 eggs); cooking
+mistakes (300 g water for 500 g rice). The rule checks only test rules, not whether a recipe makes sense;
+this needs a person (acceptance test) or a rule the group adds to the SRD.
 
 Open from the team's change list: the group decisions on NFR-5 (proposal: 60 s on the demo
 laptop), FR-23 and FR-46, and the SRD update by Analysis.
