@@ -4,15 +4,15 @@ A website where you type in what is actually in your fridge, flag what is about 
 
 How it works:
 
-1: Type in your ingredients one by one, or describe what you want to cook ("finger food for a birthday party with 10 guests")
+1: At the start of every visit, pick your kitchen basics (oil, salt, sugar, pepper, flour, butter, vinegar, water, dried herbs & spices) and appliances (stove, oven, microwave, pan, pot, blender). The choice is remembered in this browser and preselected next time.
 
-2: Tap the ingredients that need using up first, pick options if you like (easy weeknight or gourmet, dietary preferences, under 30 minutes, max calories)
+2: Type in each ingredient with its quantity and unit (piece, g, kg, ml, l). Tap the ingredients that need using up first, pick options if you like (easy weeknight or gourmet, dietary preferences, under 30 minutes, max calories, an optional wish such as "for a birthday party"), 1 to 6 servings
 
 3: Press "Generate recipes"
 
 4: Get three different recipes with the flavour idea, prep and cook time, ingredients grouped by component, steps with durations, nutrition estimates, a chef's note, tips and storage
 
-In ingredient mode every recipe uses only what is on your list. Pantry basics (salt, pepper, sugar, oil, flour, butter, vinegar, water and dried spices) are assumed.
+Every recipe uses only what is on your list (no more than you entered, for the chosen servings), the basics and appliances you picked, and at least one ingredient marked "use first".
 
 ## Project structure
 
@@ -27,7 +27,7 @@ backend/
     models.py      request/response schemas
     routers/       /api/ai-ideas, /api/generate-ai, /api/recipe-image, /api/ai-warmup
     services/      ai_recipe.py (Ollama: plan three dishes, write and check recipes),
-                   ai_image.py (photo search), pantry.py (assumed basics), names.py
+                   ai_image.py (photo search), pantry.py (kitchen basics), names.py
     prompts/       the chef's system prompt and the app rules for it
   tests/           pytest tests
 docs/              SRD (pdf, docx)
@@ -73,9 +73,15 @@ Open http://localhost:8000.
   run `launchctl setenv OLLAMA_NUM_PARALLEL 3` once and restart the Ollama app
   (with Homebrew: `OLLAMA_NUM_PARALLEL=3 ollama serve`). Otherwise they run one by one.
 - **Try 3 other recipes** asks for three new dishes from the same inputs.
-- **Checked in code**: only your ingredients plus pantry basics in ingredient mode, diets,
-  time and calorie limits, not the same dish again. If a rule is broken, the model gets one
-  more try with the problem named.
+- **Planned against your fridge**: the planning step lists every ingredient of each dish;
+  dishes that need something you do not have (tortillas, sour cream, fresh basil) or an
+  oven you did not pick are dropped before any recipe is written.
+- **Checked in code**: only your ingredients plus the selected basics, at most the entered
+  quantity (g/kg and ml/l are converted, 1 ml counts as 1 g, pieces only with pieces), only
+  the selected appliances (also read from the steps: "fry in a pan" needs pan and stove),
+  at least one "use first" ingredient, diets, time and calorie limits, not the same dish
+  again. If a rule is broken, the model gets one more try with the problem named, but only
+  if the first try took less than 30 seconds.
 - **The chef's system prompt** is in `backend/app/prompts/chef_system_prompt.md` and can be
   edited there; `app_rules.md` adapts it to the app (one JSON answer, the fridge rule first).
 - **Faster first recipe**: the model is loaded when the page opens and stays loaded for
@@ -97,7 +103,7 @@ generated pictures.
 |---|---|---|
 | `OLLAMA_URL` | `http://localhost:11434` | Docker on a Mac: `http://host.docker.internal:11434` (set in `docker-compose.yml`) |
 | `OLLAMA_MODEL` | `qwen2.5:3b` | `qwen2.5:7b` writes better recipes with 16 GB RAM or more |
-| `OLLAMA_TIMEOUT_S` | `300` | per model call |
+| `OLLAMA_TIMEOUT_S` | `60` | longest wait for one model answer |
 | `OLLAMA_NUM_CTX` | `8192` | context size; the chef prompt is long |
 | `OLLAMA_KEEP_ALIVE` | `30m` | how long the model stays loaded |
 | `IMAGE_SOURCE` | `pixabay` |

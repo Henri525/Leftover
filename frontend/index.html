@@ -20,7 +20,7 @@
     }
   </script>
   <link rel="preload" href="./assets/fonts/Inter-Variable.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./style.css?v=12">
+  <link rel="stylesheet" href="./style.css?v=13">
   <link rel="stylesheet" href="./leftover-cooking.css?v=1">
 </head>
 
@@ -52,14 +52,40 @@
       </div>
 
       <div id="kitchen" class="tool">
-        <div class="mode-tabs" role="radiogroup" aria-label="How do you want to start?">
-          <button type="button" role="radio" data-mode="ingredients" aria-checked="true">By ingredients</button>
-          <button type="button" role="radio" data-mode="describe" aria-checked="false">Describe it</button>
+        <!-- Step 1 of every visit: kitchen basics and appliances (FR-1 to FR-3, FR-50). -->
+        <div id="setup-panel" class="setup" hidden>
+          <div class="setup-heading">
+            <span class="setup-step">Step 1 of 2</span>
+            <h2>What does your kitchen have?</h2>
+            <p>Recipes use only what you pick here. We remember it on this device.</p>
+          </div>
+
+          <div class="setup-group">
+            <span class="option-label" id="basics-label">Kitchen basics</span>
+            <ul id="basics-list" class="toggle-list" aria-labelledby="basics-label"></ul>
+          </div>
+
+          <div class="setup-group">
+            <span class="option-label" id="appliances-label">Appliances</span>
+            <ul id="appliances-list" class="toggle-list" aria-labelledby="appliances-label"></ul>
+          </div>
+
+          <div class="setup-footer">
+            <button id="setup-done" class="button-primary" type="button">Continue</button>
+          </div>
+        </div>
+
+        <!-- Step 2: groceries with quantity and unit, options, generate. -->
+        <div id="cook-step">
+        <div class="kitchen-summary">
+          <span class="setup-step">Step 2 of 2</span>
+          <p id="kitchen-text" class="kitchen-text"></p>
+          <button id="change-kitchen" type="button" class="link-button">Change kitchen</button>
         </div>
 
         <div id="ingredients-panel">
-        <form id="ingredient-form" class="add-form">
-          <label for="ingredient-input" class="visually-hidden">Add an ingredient</label>
+        <form id="ingredient-form" class="add-form" novalidate>
+          <label for="ingredient-input" class="visually-hidden">Ingredient</label>
           <input
             id="ingredient-input"
             name="ingredient"
@@ -68,8 +94,27 @@
             maxlength="50"
             autocomplete="off"
             autocapitalize="none"
-            enterkeyhint="done"
           >
+          <label for="quantity-input" class="visually-hidden">Quantity</label>
+          <input
+            id="quantity-input"
+            name="quantity"
+            class="quantity-input"
+            type="number"
+            inputmode="decimal"
+            min="0"
+            step="any"
+            placeholder="Qty"
+          >
+          <label for="unit-input" class="visually-hidden">Unit</label>
+          <select id="unit-input" name="unit" class="unit-input">
+            <option value="">Unit</option>
+            <option value="piece">piece</option>
+            <option value="g">g</option>
+            <option value="kg">kg</option>
+            <option value="ml">ml</option>
+            <option value="l">l</option>
+          </select>
           <button type="submit" class="add-button">Add</button>
         </form>
 
@@ -92,22 +137,9 @@
 
           <p id="flag-hint" class="flag-hint" hidden>
             <span class="flag-dot" aria-hidden="true"></span>
-            <span>Tap an ingredient to mark it <strong>use first</strong>. Every recipe will include one.</span>
+            <span>Tap an ingredient to mark it <strong>use first</strong>. Every recipe will include at least one of those. Tap the amount to change it.</span>
           </p>
         </div>
-        </div>
-
-        <div id="describe-panel" class="describe" hidden>
-          <label for="brief" class="describe-label">What would you like to cook?</label>
-          <textarea
-            id="brief"
-            rows="3"
-            maxlength="500"
-            placeholder="e.g. Finger food for a birthday party with 10 guests, something vegetarian"
-          ></textarea>
-          <p class="describe-hint">
-            Mention the occasion, how many people, flavours you like or ingredients you want to use.
-          </p>
         </div>
 
         <div id="ai-options" class="ai-options">
@@ -144,6 +176,12 @@
             <input id="max-calories" class="calorie-input" type="number" inputmode="numeric"
                    min="100" max="3000" step="50" placeholder="Optional, e.g. 600">
           </div>
+
+          <div class="option option-wide">
+            <label class="option-label" for="brief">Anything special? (optional)</label>
+            <textarea id="brief" class="wish-input" rows="2" maxlength="300"
+                      placeholder="e.g. for a cozy evening, something kids like, finger food"></textarea>
+          </div>
         </div>
 
         <div class="tool-footer">
@@ -151,7 +189,7 @@
             <span id="servings-label" class="servings-label">Servings</span>
             <div class="stepper">
               <button id="servings-less" type="button" aria-label="One serving less">−</button>
-              <output id="servings-value" aria-live="polite">2</output>
+              <output id="servings-value" aria-live="polite">1</output>
               <button id="servings-more" type="button" aria-label="One serving more">+</button>
             </div>
           </div>
@@ -161,12 +199,9 @@
           </button>
         </div>
 
-        <p id="feedback" class="feedback" role="status"></p>
+        </div>
 
-        <p class="pantry-note">
-          Leftover assumes you have salt, pepper, sugar, oil, flour, butter, vinegar,
-          water and dried spices.
-        </p>
+        <p id="feedback" class="feedback" role="status"></p>
       </div>
     </section>
 
@@ -190,18 +225,18 @@
         <ol class="how-grid">
           <li class="how-tile reveal">
             <span class="how-number" aria-hidden="true">1</span>
-            <h3>Add what you have</h3>
-            <p>Type in the groceries in your fridge and cupboard, one at a time.</p>
+            <h3>Pick your kitchen</h3>
+            <p>Choose the basics and appliances you have. We remember them on this device.</p>
           </li>
           <li class="how-tile reveal">
             <span class="how-number" aria-hidden="true">2</span>
-            <h3>Mark what goes off soon</h3>
-            <p>Tap an ingredient to mark it use first. Every recipe will include one of those.</p>
+            <h3>Add what you have</h3>
+            <p>Type in each grocery with how much you have, and mark what goes off soon.</p>
           </li>
           <li class="how-tile reveal">
             <span class="how-number" aria-hidden="true">3</span>
             <h3>Pick a recipe</h3>
-            <p>Get three recipes that need nothing beyond your list and a few pantry basics.</p>
+            <p>Get three recipes that need nothing beyond your list, your basics and your appliances.</p>
           </li>
         </ol>
       </div>
@@ -210,7 +245,7 @@
 
   <footer class="footer">
     <div class="section-inner footer-inner">
-      <p>Your ingredient list stays in this browser tab and is gone when you close it.</p>
+      <p>Your ingredient list stays in this browser tab and is gone when you close it. Your kitchen basics and appliances are remembered in this browser only.</p>
       <p>Leftover is a university project.</p>
     </div>
   </footer>
@@ -223,6 +258,6 @@
   </dialog>
 
   <script src="./leftover-cooking.js?v=1" data-auto-intro></script>
-  <script src="./script.js?v=12"></script>
+  <script src="./script.js?v=13"></script>
 </body>
 </html>

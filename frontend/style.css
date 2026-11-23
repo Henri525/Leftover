@@ -361,117 +361,153 @@ button {
   animation: rise 900ms var(--ease) 240ms both;
 }
 
-/* ---------- Start mode: by ingredients / describe it ---------- */
+/* ---------- Step 1: kitchen basics and appliances ---------- */
 
-.mode-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin-bottom: 12px;
-  padding: 4px;
-  border-radius: 18px;
-  background: var(--mist);
+.setup {
+  padding: 10px 10px 4px;
 }
 
-.mode-tabs button {
-  height: 42px;
-  border: 0;
-  border-radius: 14px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 500;
-  transition: background 150ms var(--ease), color 150ms var(--ease), box-shadow 150ms var(--ease);
+.setup-heading h2 {
+  margin-top: 6px;
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
 }
 
-.mode-tabs button[aria-checked="true"] {
-  background: #fff;
-  color: var(--ink);
+.setup-heading p {
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.setup-step {
+  color: var(--leaf-press);
+  font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.mode-tabs button:focus-visible,
+.setup-group {
+  margin-top: 20px;
+}
+
+.setup-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.toggle-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kitchen-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 10px 14px;
+}
+
+.kitchen-text {
+  flex: 1 1 260px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--leaf-press);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link-button:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 2px;
+}
+
 .segmented button:focus-visible,
 .diet-chip:focus-visible,
+.toggle-chip:focus-visible,
 .button-secondary:focus-visible {
   outline: 2px solid var(--leaf);
   outline-offset: 2px;
 }
 
-.describe {
-  padding: 4px 0 2px;
-}
-
-.describe-label {
-  display: block;
-  margin: 6px 10px 10px;
-  font-size: 1.1875rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.describe textarea {
-  display: block;
-  width: 100%;
-  min-height: 110px;
-  padding: 16px 20px;
-  border: 0;
+/* Name, quantity, unit and the add button in one field (FR-5, FR-6, FR-22). */
+.add-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 60px;
+  padding: 8px 10px 8px 0;
   border-radius: 18px;
   background: var(--mist);
-  font: inherit;
-  font-size: 1.0625rem;
-  line-height: 1.45;
-  resize: vertical;
   transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease);
 }
 
-.describe textarea::placeholder {
-  color: var(--ink-3);
-}
-
-.describe textarea:focus {
-  outline: none;
+.add-form:focus-within {
   background: #fff;
   box-shadow: 0 0 0 4px rgb(61 122 10 / 0.22), inset 0 0 0 1px rgb(61 122 10 / 0.7);
 }
 
-.describe-hint {
-  margin: 10px 10px 0;
-  color: var(--ink-3);
-  font-size: 13px;
-}
-
-.add-form {
-  position: relative;
-}
-
-.add-form input {
-  width: 100%;
-  height: 60px;
-  padding: 0 96px 0 22px;
+.add-form input,
+.add-form select {
+  height: 44px;
   border: 0;
-  border-radius: 18px;
-  background: var(--mist);
-  font-size: 1.1875rem;
-  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease);
+  background: transparent;
+  font: inherit;
+}
+
+.add-form input:focus,
+.add-form select:focus {
+  outline: none;
 }
 
 .add-form input::placeholder {
   color: var(--ink-3);
 }
 
-.add-form input:focus {
-  outline: none;
-  background: #fff;
-  box-shadow: 0 0 0 4px rgb(61 122 10 / 0.22), inset 0 0 0 1px rgb(61 122 10 / 0.7);
+#ingredient-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px 0 22px;
+  font-size: 1.1875rem;
+}
+
+.quantity-input,
+.unit-input {
+  flex: 0 0 auto;
+  border-radius: 12px !important;
+  background: rgb(0 0 0 / 0.045) !important;
+  font-size: 16px !important;
+}
+
+.quantity-input {
+  width: 76px;
+  padding: 0 10px;
+  text-align: right;
+}
+
+.unit-input {
+  width: 82px;
+  padding: 0 8px;
+  color: var(--ink);
 }
 
 .add-button {
-  position: absolute;
-  top: 10px;
-  right: 10px;
+  flex: 0 0 auto;
   height: 40px;
   padding: 0 20px;
   border: 0;
@@ -617,6 +653,26 @@ button {
   font-weight: 600;
 }
 
+.chip-amount {
+  padding: 4px 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-amount:hover {
+  background: rgb(0 0 0 / 0.06) !important;
+}
+
+.chip-amount.is-missing {
+  color: var(--alert);
+  font-weight: 600;
+}
+
+.chip.is-editing {
+  box-shadow: 0 0 0 2px var(--leaf);
+}
+
 .chip-remove {
   width: 30px;
   height: 30px;
@@ -745,7 +801,8 @@ button {
   gap: 8px;
 }
 
-.diet-chip {
+.diet-chip,
+.toggle-chip {
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--mist-2);
@@ -757,18 +814,21 @@ button {
   transition: border-color 140ms var(--ease), background 140ms var(--ease), color 140ms var(--ease);
 }
 
-.diet-chip:hover {
+.diet-chip:hover,
+.toggle-chip:hover {
   border-color: var(--ink-3);
 }
 
-.diet-chip[aria-pressed="true"] {
+.diet-chip[aria-pressed="true"],
+.toggle-chip[aria-pressed="true"] {
   border-color: var(--leaf);
   background: var(--leaf-tint);
   color: var(--leaf-press);
   font-weight: 600;
 }
 
-.calorie-input {
+.calorie-input,
+.wish-input {
   width: 100%;
   height: 40px;
   padding: 0 14px;
@@ -779,7 +839,16 @@ button {
   font-size: 15px;
 }
 
-.calorie-input:focus {
+.wish-input {
+  height: auto;
+  min-height: 64px;
+  padding: 10px 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.calorie-input:focus,
+.wish-input:focus {
   outline: none;
   border-color: var(--leaf);
   box-shadow: 0 0 0 3px rgb(61 122 10 / 0.18);
@@ -883,13 +952,6 @@ button {
   from {
     opacity: 0;
   }
-}
-
-.pantry-note {
-  padding: 12px 10px 8px;
-  color: var(--ink-3);
-  font-size: 12px;
-  line-height: 1.4;
 }
 
 /* ---------- Results ---------- */
@@ -1632,15 +1694,23 @@ button {
     border-radius: 26px;
   }
 
-  .add-form input {
-    height: 56px;
-    padding-left: 18px;
+  .add-form {
+    flex-wrap: wrap;
+    padding: 8px;
+  }
+
+  #ingredient-input {
+    flex-basis: 100%;
+    padding-left: 12px;
     font-size: 17px;
   }
 
-  .add-button {
-    top: 8px;
-    right: 8px;
+  .quantity-input {
+    flex: 1 1 auto;
+  }
+
+  .setup-footer .button-primary {
+    width: 100%;
   }
 
   .suggestions {
