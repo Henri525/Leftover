@@ -14,7 +14,7 @@ grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was ch
 
 | Result | Before the fix (21 Nov) | After the fix (23 Nov) |
 | --- | --- | --- |
-| Tester's tests | 28 pass, 5 fail (D-1 to D-5) | 33 pass |
+| Tester's tests | 28 pass, 5 fail (D-1 to D-5) | 33 pass; 2 new tests fail on purpose for the new defect D-8 |
 | Whole suite | 132 tests | 158 pass |
 | Mutation score (`mutation/run_mutants.py`) | 13 of 15 (87%) | 16 of 18 (89%); 3 new mutants for the new appliance check, amount check and default servings, all killed |
 
@@ -25,9 +25,24 @@ grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was ch
 | D-3 Flagged rule too strict (FR-13) | Fixed, test passes |
 | D-4 7 servings accepted (FR-43) | Fixed, test passes |
 | D-5 Default 2 servings (FR-44) | Fixed, test passes |
-| D-6 Planned dishes need missing groceries | Fixed in the code; system test with real Ollama open |
-| D-7 Appliance list incomplete (FR-17) | Fixed in the code (appliances also read from the steps); system test open |
-| Quantity field, kitchen step (FR-1 to FR-3, FR-6, FR-50) | Built; system test open |
+| D-6 Planned dishes need missing groceries | Fixed: confirmed in the system test (S-8 below) |
+| D-7 Appliance list incomplete (FR-17) | Fixed in the code (appliances also read from the steps); a blender read from the steps was refused in S-8 |
+| Quantity field, kitchen step (FR-1 to FR-3, FR-6, FR-50) | Built and confirmed in the system test (S-6, S-7) |
+
+### New defect
+
+| # | Defect | SRD | Failing test | Where in the code | Who acts |
+| --- | --- | --- | --- | --- | --- |
+| D-8 | The selected basic "Dried herbs & spices" is not recognised under its own name: recipes using "dried herbs and spices" are refused as if the user lacked it, and so are recipes with oregano. In S-8 this dropped one planned dish twice and forced a retry. | FR-2 (ninth basic from `docs/CHANGES_1.2.md`), FR-29 | `tests/test_recipe_rules.py::test_d8_selected_dried_herbs_are_a_basic` (2 cases) | `app/services/pantry.py`: `basics_of()` knows "dried herbs" and "spices" but not "dried herbs and spices"; the `SPICES` list has no oregano | Developers |
+
+### System tests with the real Ollama (23 November 2026, GPU)
+
+| Test | What I did | Result |
+| --- | --- | --- |
+| S-6 | Opened the page | Step 1 of 2 asks for kitchen basics (8 from FR-2 plus dried herbs & spices) and the 6 appliances (FR-1 to FR-3) |
+| FR-50 | Turned the oven off, continued, reloaded the page | Selection kept after reload: "Appliances: stove, pan, pot" |
+| S-7 | Added eggs without a quantity, then with 6 piece | Without: refused with "eggs has no quantity" (FR-8, FR-36), shown at the bottom of the card again; with: accepted (FR-6, FR-22) |
+| S-8 | Eggs 6 piece, chicken 400 g, tomatoes 3 piece, cheese 200 g; chicken flagged; oven off | 3 recipes after 20, 23 and 26 s (on 21 Nov: 0 recipes in 2 of 2 runs). Planning dropped dishes needing bread, garlic (D-6 fix works). A recipe needing a blender was refused and rewritten (FR-12 in the real app). No oven recipe. Still: "sauce" refused as a missing ingredient; "Quick Tomato Basil Sauce" is named after basil; D-8 above |
 
 Open from the team's change list: the group decisions on NFR-5 (proposal: 60 s on the demo
 laptop), FR-23 and FR-46, and the SRD update by Analysis.

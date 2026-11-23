@@ -5,6 +5,8 @@ may be shown. A fake recipe goes in, and the test reads whether it was kept or d
 Every expected result comes from the SRD, not from the code (Lecture 6).
 """
 
+import pytest
+
 from app.models import AIRequest
 from app.services import ai_recipe
 
@@ -51,6 +53,18 @@ def test_t29_lots_of_a_basic_is_kept():  # FR-29
     the_fridge = fridge("eggs", "rice")
     lots_of_salt = recipe(("eggs", 2, "piece"), ("rice", 200, "g"), ("salt", 500, "g"))
     assert is_kept(lots_of_salt, the_fridge)
+
+
+# --- D-8: the selected basic "dried herbs & spices" must count as a basic -------------------
+# Found in the system test of 23 Nov 2026. The ninth basic comes from docs/CHANGES_1.2.md
+# (FR-2 as changed by the team); the page lists it, but its own name is not recognised.
+
+
+@pytest.mark.parametrize("herb", ["dried herbs and spices", "oregano"])
+def test_d8_selected_dried_herbs_are_a_basic(herb):  # FR-2, FR-29
+    the_fridge = fridge("eggs", "rice")
+    with_herbs = recipe(("eggs", 2, "piece"), ("rice", 200, "g"), (herb, 1, "g"))
+    assert is_kept(with_herbs, the_fridge)
 
 
 # --- T-13: at least one flagged grocery (FR-13) ----------------------------------------------
