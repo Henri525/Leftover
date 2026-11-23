@@ -56,6 +56,29 @@ def test_t35_no_valid_recipe_is_said_with_a_reason(monkeypatch):  # FR-35, FR-36
     assert gives_a_reason(result["message"])
 
 
+# --- D-9: a recipe lost over a unit names the unit, not "your settings" (FR-36) ---------------
+# Found in the system test of 23 Nov 2026: tomatoes entered as pieces, the AI kept giving
+# grams, and the page blamed "all your settings" although none were chosen.
+
+
+def test_d9_unit_problem_is_named_not_settings(monkeypatch):  # FR-36
+    async def tomatoes_in_grams(messages, schema=None):
+        return answer("Tomato Stew", ("tomatoes", 400, "g"), ("rice", 200, "g"))
+
+    monkeypatch.setattr(ai_recipe, "_chat", tomatoes_in_grams)
+    body = {
+        "groceries": [
+            {"name": "tomatoes", "quantity": 4, "unit": "piece"},
+            {"name": "rice", "quantity": 500, "unit": "g"},
+        ]
+    }
+    result = client.post("/api/generate-ai", json=body).json()
+
+    assert result["recipes"] == []
+    assert "settings" not in result["message"].lower()
+    assert "tomato" in result["message"].lower()
+
+
 # --- T-36: every refusal states its reason (FR-36) -------------------------------------------
 
 

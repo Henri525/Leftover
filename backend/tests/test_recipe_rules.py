@@ -60,7 +60,7 @@ def test_t29_lots_of_a_basic_is_kept():  # FR-29
 # (FR-2 as changed by the team); the page lists it, but its own name is not recognised.
 
 
-@pytest.mark.parametrize("herb", ["dried herbs and spices", "oregano"])
+@pytest.mark.parametrize("herb", ["dried herbs and spices", "oregano", "dried chili peppers"])
 def test_d8_selected_dried_herbs_are_a_basic(herb):  # FR-2, FR-29
     the_fridge = fridge("eggs", "rice")
     with_herbs = recipe(("eggs", 2, "piece"), ("rice", 200, "g"), (herb, 1, "g"))

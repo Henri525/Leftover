@@ -14,7 +14,7 @@ grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was ch
 
 | Result | Before the fix (21 Nov) | After the fix (23 Nov) |
 | --- | --- | --- |
-| Tester's tests | 28 pass, 5 fail (D-1 to D-5) | 33 pass; 2 new tests fail on purpose for the new defect D-8 |
+| Tester's tests | 28 pass, 5 fail (D-1 to D-5) | 33 pass; 4 new tests fail on purpose for the new defects D-8 and D-9 |
 | Whole suite | 132 tests | 158 pass |
 | Mutation score (`mutation/run_mutants.py`) | 13 of 15 (87%) | 16 of 18 (89%); 3 new mutants for the new appliance check, amount check and default servings, all killed |
 
@@ -33,7 +33,8 @@ grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was ch
 
 | # | Defect | SRD | Failing test | Where in the code | Who acts |
 | --- | --- | --- | --- | --- | --- |
-| D-8 | The selected basic "Dried herbs & spices" is not recognised under its own name: recipes using "dried herbs and spices" are refused as if the user lacked it, and so are recipes with oregano. In S-8 this dropped one planned dish twice and forced a retry. | FR-2 (ninth basic from `docs/CHANGES_1.2.md`), FR-29 | `tests/test_recipe_rules.py::test_d8_selected_dried_herbs_are_a_basic` (2 cases) | `app/services/pantry.py`: `basics_of()` knows "dried herbs" and "spices" but not "dried herbs and spices"; the `SPICES` list has no oregano | Developers |
+| D-8 | The selected basic "Dried herbs & spices" is not recognised under its own name, and the spice list misses common dried spices: recipes using "dried herbs and spices", oregano or "dried chili peppers" are refused as if the user lacked them. In S-8 and S-10 this dropped planned dishes and forced retries. | FR-2 (ninth basic from `docs/CHANGES_1.2.md`), FR-29 | `tests/test_recipe_rules.py::test_d8_selected_dried_herbs_are_a_basic` (3 cases) | `app/services/pantry.py`: `basics_of()` knows "dried herbs", "spices", "chili flakes" but not "dried herbs and spices", "oregano", "dried chili peppers" or "chili" | Developers |
+| D-9 | When the AI keeps giving a grocery in the wrong kind of unit (tomatoes in g although entered as pieces), the recipe is lost and the page says "could not write a recipe that fits all your settings", although no option was set. The message names the wrong reason. | FR-36, FR-45 | `tests/test_messages.py::test_d9_unit_problem_is_named_not_settings` | `app/services/ai_recipe.py`: unit problems end in `NO_FITTING_RECIPE` instead of a message naming the grocery and unit | Developers |
 
 ### System tests with the real Ollama (23 November 2026, GPU)
 
@@ -43,6 +44,9 @@ grocery now needs a quantity and a unit (FR-8, FR-42); no expected result was ch
 | FR-50 | Turned the oven off, continued, reloaded the page | Selection kept after reload: "Appliances: stove, pan, pot" |
 | S-7 | Added eggs without a quantity, then with 6 piece | Without: refused with "eggs has no quantity" (FR-8, FR-36), shown at the bottom of the card again; with: accepted (FR-6, FR-22) |
 | S-8 | Eggs 6 piece, chicken 400 g, tomatoes 3 piece, cheese 200 g; chicken flagged; oven off | 3 recipes after 20, 23 and 26 s (on 21 Nov: 0 recipes in 2 of 2 runs). Planning dropped dishes needing bread, garlic (D-6 fix works). A recipe needing a blender was refused and rewritten (FR-12 in the real app). No oven recipe. Still: "sauce" refused as a missing ingredient; "Quick Tomato Basil Sauce" is named after basil; D-8 above |
+
+| S-9 | Changed the amount of eggs from 6 to 12; tried to add eggs without a quantity | Amount change works (FR-37); a grocery without a quantity never reaches the list, it is refused at once with its name. The backend also names every refused grocery in one answer (checked through the API), so FR-33 holds |
+| S-10 | Eggs 12 piece, rice 500 g, spinach 300 g, tomatoes 4 piece; spinach and tomatoes flagged; 3 servings | Cards say "3 servings" (FR-25). Only 2 recipes came back and the page said "The AI managed 2 recipes this time" (FR-19). FR-21 (order by flagged groceries) could not be judged, as both recipes used both flagged groceries. The third recipe was lost over the tomato unit (D-9); a planned dish was dropped for "dried chili peppers" (D-8) |
 
 Open from the team's change list: the group decisions on NFR-5 (proposal: 60 s on the demo
 laptop), FR-23 and FR-46, and the SRD update by Analysis.
