@@ -99,6 +99,24 @@ def test_t15_recipe_without_ingredients_is_dropped():  # FR-15
     assert not is_kept(no_ingredients, the_fridge)
 
 
+# --- T-21: recipes with more flagged groceries come first (FR-21) ---------------------------
+# The backend counts the flagged groceries each recipe uses; the page sorts the cards by that
+# number (frontend/script.js, highest first). A wrong count would give a wrong order.
+
+
+def flagged_count(the_recipe, the_fridge):
+    result = ai_recipe.check(the_recipe, the_fridge)
+    return ai_recipe.to_recipe(the_recipe, the_fridge, result).flagged_count
+
+
+def test_t21_recipe_with_more_flagged_groceries_ranks_higher():  # FR-21
+    the_fridge = fridge("eggs", "spinach", "tomato", flagged=("spinach", "tomato"))
+    both = recipe(("eggs", 2, "piece"), ("spinach", 100, "g"), ("tomato", 100, "g"))
+    one = recipe(("eggs", 2, "piece"), ("spinach", 100, "g"))
+    assert flagged_count(both, the_fridge) == 2
+    assert flagged_count(one, the_fridge) == 1
+
+
 # --- T-12: an appliance the user does not have (FR-12) ---------------------------------------
 
 
