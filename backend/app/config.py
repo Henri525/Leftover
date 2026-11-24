@@ -9,7 +9,7 @@ class Settings:
     request_timeout_s: float = float(os.getenv("REQUEST_TIMEOUT_S", "25"))  # photo search
     # Local AI (Ollama). In Docker on a Mac use http://host.docker.internal:11434
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
-    ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     # Longest wait for one answer of the model (SDD AD-4). A retry starts only within 30 s.
     ollama_timeout_s: float = float(os.getenv("OLLAMA_TIMEOUT_S", "60"))
     # The chef prompt plus rules is long; a small context would cut it off.

@@ -52,7 +52,7 @@ def too_slow(request):
 
 
 def model_not_pulled(request):
-    """Pretend the AI model is missing (error 404: `ollama pull qwen2.5:3b` was never run)."""
+    """Pretend the AI model is missing (error 404: `ollama pull qwen2.5:7b` was never run)."""
     return httpx.Response(404, json={"error": "model not found"})
 
 
