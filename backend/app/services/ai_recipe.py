@@ -192,6 +192,10 @@ NOT_ENOUGH = (
     "The AI needed more of {names} than you have. Enter the real amounts, add more "
     "ingredients or choose fewer servings."
 )
+WRONG_UNIT = (
+    "The AI kept giving {names} in another unit than the one you entered ({units}). "
+    "Try again, or enter {it} in g instead."
+)
 NO_FITTING_RECIPE = (
     "The AI could not write a recipe that fits all your settings. Try again or loosen one."
 )
@@ -233,6 +237,7 @@ class Check:
     uses: list[str] = field(default_factory=list)  # the user's groceries the recipe uses
     extras: list[str] = field(default_factory=list)  # not on the list and no pantry basic
     short: list[str] = field(default_factory=list)  # groceries it needs more of than entered
+    units: list[str] = field(default_factory=list)  # groceries given in another kind of unit
     problems: list[str] = field(default_factory=list)  # every broken rule, for the retry
 
     @property
@@ -483,7 +488,9 @@ def quantity_problems(answer: dict, request: AIRequest) -> list[str]:
         measure = to_measure(amount, str(item.get("unit") or ""))
         have = to_measure(grocery.quantity, grocery.unit.value)
         if measure is None or measure[0] != have[0]:
-            problems.append(f"Give {name} in {grocery.unit.value}, the unit the user counts it in.")
+            problems.append(
+                f"Give {name} in {grocery.unit.value}, the unit the user counts {grocery.name} in."
+            )
             continue
         used[grocery.name] = used.get(grocery.name, 0) + measure[1]
 
@@ -530,6 +537,9 @@ def check(answer: dict, request: AIRequest) -> Check:
         result.problems.append(f"It uses none of {', '.join(flagged)}; use at least one.")
     for problem in quantity_problems(answer, request):
         result.problems.append(problem)
+        result.units += [
+            g.name for g in request.groceries if problem.endswith(f" counts {g.name} in.")
+        ]
         result.short += [
             g.name for g in request.groceries if f" {g.name}, but the user has" in problem
         ]
@@ -902,4 +912,11 @@ async def generate(request: AIRequest) -> GenerateResponse:
         return GenerateResponse(recipes=[], message=NO_AI_RECIPE, also_need=result.extras[:3])
     if result.short:
         return GenerateResponse(recipes=[], message=NOT_ENOUGH.format(names=_and(result.short[:3])))
+    if result.units:  # D-9: name the grocery and its unit, not "your settings"
+        names = list(dict.fromkeys(result.units))[:3]
+        units = _and([next(g.unit.value for g in request.groceries if g.name == n) for n in names])
+        it = "it" if len(names) == 1 else "them"
+        return GenerateResponse(
+            recipes=[], message=WRONG_UNIT.format(names=_and(names), units=units, it=it)
+        )
     return GenerateResponse(recipes=[], message=NO_FITTING_RECIPE)

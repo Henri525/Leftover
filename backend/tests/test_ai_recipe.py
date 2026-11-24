@@ -497,3 +497,27 @@ def test_recipe_prompt_names_the_planned_dish():
     assert '"Baked Spinach Rice Cakes"' in prompt
     assert "Write exactly this dish" in prompt
     assert "without diet words" in prompt
+
+
+def test_wrong_kind_of_unit_names_the_grocery_not_the_settings():  # D-9, FR-36
+    req = AIRequest(groceries=[grocery("tomatoes", quantity=4, unit="piece"), grocery("rice")])
+    in_grams = answer("Tomato Rice", ("tomatoes", 400, "g"), ("rice", 200, "g"))
+    response, _ = run(req, in_grams, in_grams)
+    assert response.recipes == []
+    assert "tomatoes in another unit than the one you entered (piece)" in response.message
+    assert "settings" not in response.message
+
+
+@pytest.mark.parametrize("herb", ["dried herbs and spices", "oregano", "dried chili peppers"])
+def test_spices_count_as_the_selected_basic(herb):  # D-8, FR-2, FR-29
+    with_herb = answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 200, "g"), (herb, 1, "g"))
+    assert ai_recipe.check(with_herb, request("eggs", "rice", basics=["spices"])).ok
+    assert not ai_recipe.check(with_herb, request("eggs", "rice", basics=["salt"])).ok
+
+
+def test_stock_is_not_the_users_chicken():  # DECIDE-11, NFR-1, NFR-2
+    req = request("chicken", "rice", flagged=("chicken",))
+    stock = answer("Rice", ("chicken stock", 300, "ml"), ("rice", 200, "g"))
+    result = ai_recipe.check(stock, req)
+    assert result.extras == ["chicken stock"]
+    assert "none of chicken" in " ".join(result.problems)
