@@ -40,7 +40,7 @@ docs/              SRD (pdf, docx)
    ```bash
    brew install ollama            # or the app from https://ollama.com/download
    brew services start ollama
-   ollama pull qwen2.5:3b
+   ollama pull qwen2.5:7b
    ```
 
 2. Optional, for photos: get a free key by signing up at https://pixabay.com and opening
@@ -102,7 +102,7 @@ generated pictures.
 | Variable | Default | |
 |---|---|---|
 | `OLLAMA_URL` | `http://localhost:11434` | Docker on a Mac: `http://host.docker.internal:11434` (set in `docker-compose.yml`) |
-| `OLLAMA_MODEL` | `qwen2.5:3b` | `qwen2.5:7b` writes better recipes with 16 GB RAM or more |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | `qwen2.5:3b` is faster but writes weaker recipes (for less than 16 GB RAM) |
 | `OLLAMA_TIMEOUT_S` | `60` | longest wait for one model answer |
 | `OLLAMA_NUM_CTX` | `8192` | context size; the chef prompt is long |
 | `OLLAMA_KEEP_ALIVE` | `30m` | how long the model stays loaded |
