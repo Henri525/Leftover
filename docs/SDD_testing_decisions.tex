@@ -1,0 +1,45 @@
+% Testing decisions for Section 1.2 of the SDD (design decisions), written by the tester.
+% Same form as AD-1 to AD-6: decision, because (with FR/NFR), rejected, cost.
+% Follows Lecture 6, "MedChat: Testing decisions". Paste after AD-6.
+
+\paragraph{AD-7: pytest for all automated tests.} Every automated test is a pytest test in \texttt{backend/tests/}; each test that checks a requirement names it in a comment (\texttt{\# FR-n}).
+\begin{description}
+  \item[Because:] The backend is Python and already uses pytest; plain \texttt{assert} lines read like the expected results of the test plan; the FR comment traces every test back to the SRD.
+  \item[Rejected:] \texttt{unittest}: built into Python, but wordier, and the existing 111 tests already use pytest.
+  \item[Cost:] One more package to install; the FR comments must be kept up to date by hand.
+\end{description}
+
+\paragraph{AD-8: A fake Language Model below system level.} Unit and integration tests replace the call to Ollama with a fake that returns fixed answers or fails on purpose (not running, timeout, model missing, unreadable answer); only system tests use the real model.
+\begin{description}
+  \item[Because:] The real model answers differently on every run, so expected results would not stay fixed; failures of \mbox{FR-34}, \mbox{FR-49} and \mbox{NFR-4} cannot be produced on command with the real model; the CI server on GitHub has no Ollama.
+  \item[Rejected:] Calling the real Ollama in every test.
+  \item[Cost:] The real model is tested only at system level, by hand; a change in Ollama's answer format would not be caught by the automated tests.
+\end{description}
+
+\paragraph{AD-9: Expected results from the SRD; known defects stay as failing tests.} Every expected result is taken from the SRD, never from what the code returns. A test that shows a defect is reported and kept, never skipped or deleted.
+\begin{description}
+  \item[Because:] A test copied from the code proves nothing (Lecture 6); the review of the existing tests showed that a message replaced by ``Error.'' passed all 111 of them because they compared the message with the code's own text (\mbox{FR-35}, \mbox{FR-36}).
+  \item[Rejected:] Writing expected results from the current output; deleting or skipping tests that fail.
+  \item[Cost:] Five tests fail on the tester's branch until the defects D-1 to D-5 are fixed or the SRD is changed; before the branch is merged, the group decides whether to fix them first or to mark them as expected failures (\texttt{xfail}, strict), which keeps them visible.
+\end{description}
+
+\paragraph{AD-10: Branch coverage with pytest-cov.} Coverage is measured as branch coverage, so every \texttt{if} must run both ways.
+\begin{description}
+  \item[Because:] The rules of \mbox{FR-11}, \mbox{FR-13}, \mbox{FR-30} and \mbox{FR-32} are if-checks; line coverage counts an \texttt{if} as covered even when only one way runs.
+  \item[Rejected:] Line coverage only.
+  \item[Cost:] 100\% coverage still misses a wrong expected value; measured: 71\% before the new tests, 75\% after the AI-failure tests.
+\end{description}
+
+\paragraph{AD-11: Mutation tests on the key rules only.} The script \texttt{backend/mutation/run\_mutants.py} changes one key rule at a time (15 mutants) and runs all tests after each change.
+\begin{description}
+  \item[Because:] It shows whether a test fails when a rule changes, such as a limit or a switched-off check (\mbox{FR-11}, \mbox{FR-13}, \mbox{FR-29}, \mbox{FR-30}, \mbox{FR-32}, \mbox{FR-34}, \mbox{FR-43}).
+  \item[Rejected:] Mutating the whole application with a mutation tool: slow, and the common tool does not run on Windows.
+  \item[Cost:] About a minute per run, so it runs before a release, not on every commit; measured score: 60\% with the existing tests, 87\% with the new tests.
+\end{description}
+
+\paragraph{AD-12: System tests by hand in the browser with the real model.} The whole application is tested by a person in the browser, with Ollama running on the computer that runs Leftover, timing each generate with a stopwatch.
+\begin{description}
+  \item[Because:] Only the real model shows the response time of \mbox{NFR-5} and the quality of real recipes (\mbox{FR-11}, \mbox{FR-13}, \mbox{FR-17}); only a person sees whether a message is noticed on the page (\mbox{FR-36}).
+  \item[Rejected:] Browser automation (for example Playwright): more setup than the project allows, and AI answers vary too much for fixed expected results.
+  \item[Cost:] Slow and not repeatable exactly, because the model answers differently each time; results are recorded as ``passed in $x$ of $y$ runs''.
+\end{description}
