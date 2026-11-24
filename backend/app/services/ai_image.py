@@ -21,12 +21,22 @@ import httpx
 
 from app.config import settings
 from app.services.ai_recipe import AIError
+from app.services.names import _singular
 
 log = logging.getLogger(__name__)
 
 PIXABAY_SEARCH = "https://pixabay.com/api/"
 PEXELS_SEARCH = "https://api.pexels.com/v1/search"
 CACHE_SECONDS = 24 * 60 * 60  # Pixabay: requests must be cached for 24 hours
+PER_PAGE = 20  # enough photos to pick the one whose tags fit the recipe best
+
+# Words in a recipe title that say nothing about what the photo should show.
+FILLER = {
+    "a", "an", "and", "the", "with", "of", "in", "on", "style", "simple", "easy", "quick",
+    "cozy", "classic", "homemade", "delicious", "healthy", "hearty", "light", "fresh",
+    "creamy", "crispy", "savory", "savoury", "spicy", "sweet", "tasty", "golden", "rustic",
+    "weeknight", "gourmet", "one", "pan", "pot", "minute", "minutes", "perfect", "ultimate",
+}  # fmt: skip
 
 FAILURES = {
     "disabled": "No photo: add a free Pixabay API key (PIXABAY_API_KEY) to the .env file.",
@@ -46,20 +56,37 @@ class Picture:
     photographer: str | None = None
     photographer_url: str | None = None
     page_url: str | None = None  # the photo on the provider's site
+    tags: str = ""  # what the provider says the photo shows (not sent to the page)
 
 
 _cache: dict[tuple[str, str], tuple[float, list[Picture]]] = {}
 
 
+def _keywords(text: str) -> list[str]:
+    words = [_singular(w) for w in re.findall(r"[a-z]+", text.lower())]
+    return [w for w in words if w not in FILLER and len(w) > 2]
+
+
 def queries(title: str, ingredients: list[str]) -> list[str]:
-    """Search terms from specific to general: the dish, then its main ingredients."""
-    plain = re.sub(r"[^\w\s'-]", " ", title)
-    plain = re.sub(r"\s+", " ", plain).strip()[:100]
-    terms = [plain] if plain else []
-    main = [i for i in ingredients if i][:2]
-    if main:
-        terms.append(" ".join(main))
-    return terms
+    """Search terms from specific to general: the dish with its main ingredients, the dish,
+    then the main ingredients alone. Filler words ("Simple", "Cozy") are left out."""
+    dish = list(dict.fromkeys(_keywords(title)))[:4]
+    main = [i.strip().lower() for i in ingredients if i and i.strip()][:2]
+    missing = [m for m in main if not set(_keywords(m)) <= set(dish)]
+    terms = [
+        " ".join(dish + missing),  # "rice bowl spinach"
+        " ".join(dish),  # "rice bowl"
+        " ".join(main),  # "rice spinach"
+    ]
+    return [t for t in dict.fromkeys(terms) if t]
+
+
+def score(picture: Picture, title: str, ingredients: list[str]) -> int:
+    """How well a photo's tags fit the recipe: main ingredients count double."""
+    tags = set(_keywords(picture.tags))
+    main = {w for i in ingredients[:3] for w in _keywords(i)}
+    dish = set(_keywords(title)) - main
+    return 2 * len(main & tags) + len(dish & tags)
 
 
 async def _get(url: str, params: dict, headers: dict | None = None) -> dict:
@@ -93,7 +120,7 @@ async def _pixabay(query: str) -> list[Picture]:
             "orientation": "horizontal",
             "category": "food",
             "safesearch": "true",
-            "per_page": 5,  # a few, so the three recipes can get different photos
+            "per_page": PER_PAGE,
         },
     )
     pictures = []
@@ -109,6 +136,7 @@ async def _pixabay(query: str) -> list[Picture]:
                 photographer=user,
                 photographer_url=f"https://pixabay.com/users/{user}-{user_id}/" if user else None,
                 page_url=hit.get("pageURL"),
+                tags=str(hit.get("tags") or ""),
             )
         )
     return pictures
@@ -117,7 +145,7 @@ async def _pixabay(query: str) -> list[Picture]:
 async def _pexels(query: str) -> list[Picture]:
     answer = await _get(
         PEXELS_SEARCH,
-        {"query": query, "orientation": "landscape", "per_page": 5},
+        {"query": query, "orientation": "landscape", "per_page": PER_PAGE},
         {"Authorization": settings.pexels_api_key},
     )
     pictures = []
@@ -132,6 +160,7 @@ async def _pexels(query: str) -> list[Picture]:
                     photographer=photo.get("photographer"),
                     photographer_url=photo.get("photographer_url"),
                     page_url=photo.get("url"),
+                    tags=str(photo.get("alt") or ""),
                 )
             )
     return pictures
@@ -148,11 +177,15 @@ def _provider():
 
 
 async def picture_for(title: str, ingredients: list[str], avoid: list[str] | None = None) -> Picture:
-    """The first photo for the dish that is not already on the page (`avoid`)."""
+    """The photo whose tags fit the dish and its main ingredients best, and that is not
+    already on the page (`avoid`). A photo that shows all main ingredients ends the search;
+    otherwise the next, more general search may find a better one."""
     name, search = _provider()
     if search is None:
         raise AIError("disabled")
     taken = set(avoid or [])
+    main = {w for i in ingredients[:2] for w in _keywords(i)}
+    best, best_score = None, -1
     for query in queries(title, ingredients):
         key = (name, query.lower())
         cached = _cache.get(key)
@@ -162,10 +195,17 @@ async def picture_for(title: str, ingredients: list[str], avoid: list[str] | Non
             pictures = await search(query)
             _cache[key] = (time.monotonic(), pictures)
         for picture in pictures:
-            if picture.url not in taken:
-                log.info("Photo for '%s' via %s '%s'", title, name, query)
-                return picture
-    raise AIError("not_found")
+            if picture.url in taken:
+                continue
+            points = score(picture, title, ingredients)
+            if points > best_score:
+                best, best_score = picture, points
+        if best and main <= set(_keywords(best.tags)):
+            break  # shows every main ingredient: good enough
+    if best is None:
+        raise AIError("not_found")
+    log.info("Photo for '%s' via %s (tags: %s)", title, name, best.tags)
+    return best
 
 
 def failure_message(error: AIError) -> str:
