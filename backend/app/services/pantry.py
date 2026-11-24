@@ -20,10 +20,12 @@ MODIFIERS = {
 
 SPICES = {
     "allspice", "basil", "bay leaf", "bay leave", "cardamom", "cayenne", "cayenne pepper",
+    "chili", "chili pepper", "chile", "chilli", "chilli pepper", "red chili flake",
     "chili flake", "chili powder", "chilli flake", "chilli powder", "cinnamon", "clove",
     "coriander", "cumin", "curry powder", "garlic powder", "ginger", "herb", "italian seasoning",
     "marjoram", "nutmeg", "onion powder", "oregano", "paprika", "red pepper flake", "rosemary",
     "sage", "seasoning", "smoked paprika", "spice", "thyme", "turmeric",
+    "mixed herb", "mixed spice", "herbes de provence", "dill", "parsley", "chive", "mint",
     # baking basics that sit next to the spices
     "baking powder", "baking soda", "bicarbonate soda", "vanilla", "vanilla extract",
 }  # fmt: skip
@@ -65,8 +67,14 @@ BASICS: dict[str, tuple[Basic, ...]] = {
     **{name: (Basic.spices,) for name in SPICES},
 }
 
-# Herbs and roots count as basics only when dried or ground, not fresh.
-ONLY_DRIED = {"basil", "coriander", "ginger", "rosemary", "sage", "thyme", "marjoram", "oregano"}
+# Herbs, roots and chilies count as basics only when dried or ground, not fresh. Oregano and
+# marjoram are nearly always used dried, so they count without the word (D-8).
+ONLY_DRIED = {
+    "basil", "coriander", "ginger", "rosemary", "sage", "thyme", "dill", "parsley", "chive",
+    "mint", "chili", "chili pepper", "chile", "chilli", "chilli pepper",
+}  # fmt: skip
+# A name made only of these words is the basic itself ("dried herbs and spices").
+SPICE_WORDS = {"herb", "spice", "seasoning", "mixed"}
 
 ALL_BASICS = frozenset(Basic)
 
@@ -85,8 +93,10 @@ def basics_of(name: str) -> tuple[Basic, ...]:
     """The basics an ingredient name stands for, or () if it is no basic."""
     words = [_singular(w) for w in re.findall(r"[a-z]+", name.lower())]
     core = " ".join(w for w in words if w not in MODIFIERS)
-    if core in ONLY_DRIED and "dried" not in words and "ground" not in words:
+    if core in ONLY_DRIED and not {"dried", "ground", "flake", "powder"} & set(words):
         return ()
+    if core and set(core.split()) <= SPICE_WORDS:
+        return (Basic.spices,)
     return BASICS.get(core, ())
 
 
