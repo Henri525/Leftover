@@ -15,6 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.main import app
 from app.models import AIRequest
 from app.services import ai_recipe
@@ -125,6 +126,20 @@ def test_t34_dish_ideas_also_give_a_notice(monkeypatch):  # FR-34, /api/ai-ideas
     answer = client.post("/api/ai-ideas", json=EGGS_AND_RICE).json()
     assert answer["ideas"] == []
     assert answer["message"]
+
+
+def test_t34_missing_model_is_told_apart_from_ollama_off(monkeypatch):  # FR-34, closes M-15
+    """Ollama off and model not downloaded need different fixes (start the app vs download the
+    model), so the two notices must differ, and the second names the model (DECIDE-12 keeps
+    these setup hints)."""
+    with monkeypatch.context() as patch:
+        fake_ollama(patch, not_running)
+        ollama_off = generate().message
+    with monkeypatch.context() as patch:
+        fake_ollama(patch, model_not_pulled)
+        model_missing = generate().message
+    assert model_missing != ollama_off
+    assert settings.ollama_model in model_missing
 
 
 # --- T-49: answer cannot be read as recipes (FR-49) ----------------------------------------

@@ -1,11 +1,75 @@
 # Test findings
 
-Status: 23 November 2026 (regression round after the fixes of 21 Nov) · Tester: Muaz · Branch: `testing/muaz`
+Status: 28 November 2026 (second regression round, after PR #10 to #12) · Tester: Muaz
 
-All defects D-1 to D-5 are fixed: the tests that proved them pass on `main` since the team's
-fix of 21 November (commit 68983ba, see `docs/CHANGES_1.2.md`). D-6 and D-7 are fixed in the code
-and still need a system test with the real model. Every expected result in the tests comes from
-the SRD (`docs/SRD.pdf`), not from the code. Run `cd backend && uv run pytest` to reproduce.
+Defects D-1 to D-9 are fixed: every test that proved them passes on `main`. One new defect,
+D-10, was found while re-testing the D-9 fix. Every expected result in the tests comes from
+the SRD (`docs/SRD.pdf`, decisions in `docs/SRD_2.0_status.md`), not from the code.
+Run `cd backend && uv run pytest` to reproduce.
+
+## Second regression round (28 November 2026)
+
+The whole suite was run against `main` after Henri's fixes of D-8, D-9 and V-5 (DECIDE-11),
+the switch to `qwen2.5:7b` (DECIDE-15) and the new photo matching. The tester's test files
+were not changed by these fixes (only a comment, 3b to 7b): no expected result was weakened,
+no test skipped or deleted.
+
+| Result | 23 Nov | 28 Nov |
+| --- | --- | --- |
+| Whole suite | 159 pass, 4 fail on purpose (D-8, D-9) | 173 pass, 0 fail; with the 5 new tests below: 177 pass, 1 expected failure (D-10) |
+| Branch coverage | 75% | 80% |
+| Mutation score | 16 of 18 (89%) | 22 of 22 (100%): 4 new mutants for the new fixes, and M-5 and M-15 are now killed |
+| Lint (`ruff check`) | pass | pass |
+
+| # | Status |
+| --- | --- |
+| D-8 Dried herbs and spices, oregano, chili not a basic (FR-2, FR-29) | Fixed, 3 tests pass; mutant M-20 killed |
+| D-9 Unit problem blamed on "your settings" (FR-36, FR-45) | Fixed, test passes; mutant M-21 killed. The new advice text has defect D-10 |
+| V-5 "chicken stock" counted as the user's chicken (DECIDE-11, NFR-1, NFR-2) | Fixed, team tests pass; mutant M-19 killed. Remaining cases below |
+
+### New defect
+
+| # | Defect | SRD | Test | Where in the code | Who acts |
+| --- | --- | --- | --- | --- | --- |
+| D-10 | The D-9 message always ends with "enter it in g instead". If the user entered the grocery in g already (eggs 500 g, the AI gives 3 pieces), the advice asks for what the user did. Same for kg. | FR-36 | `tests/test_messages.py::test_d10_unit_advice_fits_the_entered_unit`, marked `xfail(strict=True)` so CI stays green; it turns red as a reminder once D-10 is fixed, then remove the marker | `app/services/ai_recipe.py`: `WRONG_UNIT` | Developers |
+
+### Name matching after the V-5 fix (exploratory test, `app/services/names.py`)
+
+Checked by hand with pairs of names; no requirement text gives these cases, so they are
+observations for the team, not defects.
+
+| Kind | Pairs | Effect |
+| --- | --- | --- |
+| Counted as the same food, but is another | potatoes / sweet potatoes, cream / ice cream, (beans / green beans) | A recipe can be kept although the user lacks the ingredient (NFR-1 risk) |
+| Counted as another food, but the user has it | lemon / lemon juice, lemon / lemon zest, lime / lime juice, carrots / carrot sticks | Recipe dropped for nothing; "Nothing fits yet" more often (no rule broken) |
+| Typos and synonyms | tomatoe / tomato, aubergine / eggplant, courgette / zucchini | Not understood. FR-24 asks for this; `SRD_2.0_status.md` proposes deleting FR-24 |
+| Correct | chicken / chicken stock, tomato / tomato paste, milk / coconut milk, garlic / garlic powder, chicken / chicken thighs, oil / olive oil, eggs / egg whites | As intended |
+
+### New tests (28 November 2026)
+
+| Test | Checks | Why |
+| --- | --- | --- |
+| `test_extra_features.py` (3 tests) | A recipe must use at least 2 of the user's groceries (1 if only 1 is entered); low-carb drops recipes over 35 g carbs per serving, 35 g is kept | Extra features adopted as FR-53+ (DECIDE-6). Closes M-5 and tests the 2-groceries rule in the check itself (M-22) |
+| `test_ai_failures.py::test_t34_missing_model_is_told_apart_from_ollama_off` | "Model not downloaded" and "Ollama not running" give different notices; the first names the model | FR-34 with DECIDE-12 (setup hints kept). Closes M-15 |
+| `test_messages.py::test_d10_unit_advice_fits_the_entered_unit` | D-10 above | FR-36 |
+
+### Requirements after the SRD 2.0 decisions (code check, 28 November 2026)
+
+| Requirement | Decision | Test result |
+| --- | --- | --- |
+| FR-23, FR-46, FR-47, FR-48, FR-28 | Deleted (DECIDE-1, -2, -3) | No test needed; T-23, T-46 to T-48, T-28 closed |
+| FR-27 "three planned dishes, then one recipe for each" | Reworded (DECIDE-3) | Covered by team tests `test_ai_ideas_returns_three_dishes` and `test_recipe_prompt_names_the_planned_dish` |
+| NFR-3 Privacy | Kept (DECIDE-9 dropped) | Code check passes: no login, account or upload field; the device keeps only basics and appliances (`localStorage`, FR-50). The model also gets the options and the wish (FR-53+). Pixabay gets the dish title and up to two grocery names; accepted, as the app is only used internally. Browser check of the network tab still open |
+| NFR-6 Data retention | "language" removed (DECIDE-1) | Code check passes for the page: groceries, servings and options are kept in `sessionStorage`, so they are gone when the tab is closed (confirmed in S-11). Server logs keep the AI's dish titles and the photo cache keeps searches for 24 h; accepted (DECIDE-9 dropped) |
+| FR-53+ extra features | Adopted (DECIDE-6) | Photo and credit, options, diets, under 30 min, max calories, wish, "Try 3 other recipes", "also need", warm-up and the 2-groceries rule have tests. Without a test: quick add and the preselected kitchen (page only, browser check) |
+
+### Still to test with the real model (tester's PC, `qwen2.5:7b`)
+
+- T-N1, T-N2, T-N5 (NFR-1, NFR-2, NFR-5 at 60 s): 20 inputs with `backend/systemtest/run_20_inputs.py`;
+  it checks every recipe with its own simple rules (not the app's code) and lists unclear cases for a check by hand.
+- DECIDE-15: recipe quality with 7b (titles, amounts per serving, cooking mistakes), from the same run.
+- T-N3, T-N4, T-N6 and the page parts of T-7, T-14, T-18 in the browser.
+- Acceptance test with fellow students (validation).
 
 ## Regression round (23 November 2026)
 
@@ -58,7 +122,7 @@ this needs a person (acceptance test) or a rule the group adds to the SRD.
 Open from the team's change list: the group decisions on NFR-5 (proposal: 60 s on the demo
 laptop), FR-23 and FR-46, and the SRD update by Analysis.
 
-The sections below are the findings of 21 November, kept for the record.
+The sections below are the findings of 23 and 21 November, kept for the record.
 
 ## Defects proven by failing tests (21 Nov, all fixed since)
 

@@ -54,6 +54,16 @@ MUTANTS = [
      "    for problem in []:", "amount check switched off (D-2 fix)"),
     ("M-18", "FR-44", "app/models.py", "servings: int = Field(default=1, ge=1, le=6)",
      "servings: int = Field(default=2, ge=1, le=6)", "default back to 2 servings (D-5 fix)"),
+    # New rules from the team's fixes of 26-28 Nov 2026 (D-8, D-9, DECIDE-11)
+    ("M-19", "NFR-1", "app/services/names.py",
+     "if i > head and word not in SAME_FOOD_AFTER:", "if False:",
+     "'chicken stock' counts as the user's chicken again (DECIDE-11 fix)"),
+    ("M-20", "FR-2", "app/services/pantry.py", '"mint", "chili",', '"mint", "oregano", "chili",',
+     "oregano without the word 'dried' is no basic again (D-8 fix)"),
+    ("M-21", "FR-36", "app/services/ai_recipe.py", "    if result.units:", "    if False:",
+     "unit problem reported as 'your settings' again (D-9 fix)"),
+    ("M-22", "extra", "app/services/ai_recipe.py", "    if len(result.uses) < needed:",
+     "    if False:", "a recipe may use just 1 of the user's groceries"),
 ]
 
 
@@ -71,13 +81,13 @@ def main():
     killed = 0
     for mid, req, path, old, new, meaning in MUTANTS:
         file = pathlib.Path(path)
-        original = file.read_text()
+        original = file.read_text(encoding="utf-8")
         assert original.count(old) == 1, f"{mid}: text not found exactly once"
-        file.write_text(original.replace(old, new))
+        file.write_text(original.replace(old, new), encoding="utf-8")
         try:
             newly_failing = failing_tests() - baseline
         finally:
-            file.write_text(original)
+            file.write_text(original, encoding="utf-8")
         verdict = "KILLED" if newly_failing else "SURVIVED"
         killed += bool(newly_failing)
         catchers = ", ".join(sorted(t.split("::")[-1] for t in newly_failing)[:3])
