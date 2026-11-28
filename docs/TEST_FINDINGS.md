@@ -71,7 +71,8 @@ observations for the team, not defects.
 page does (plan three dishes, then write the three recipes at the same time) and checks every
 recipe with its own simple rules, not with the app's code. Unclear cases were checked by hand.
 Full results: `docs/system_tests/nfr_run_2026-11-28_1647.md`; the 5 failing inputs again with
-the server log: `nfr_run_2026-11-28_1732.md` and `server_log.txt`. Run on the tester's PC (GPU).
+the server log: `nfr_run_2026-11-28_1732.md` and `server_log.txt`. Run on the tester's PC (GPU)
+with other programs open, so the times may be a little high.
 
 | Requirement | Target | Result | Verdict |
 | --- | --- | --- | --- |
@@ -100,12 +101,27 @@ a banana milk shake heated in the microwave); titles that do not fit ("Onion and
 with 400 g chicken, cooked like a risotto). "feta cheese" is refused when the user entered
 "feta" (too strict, like "lemon juice" above).
 
+### Browser checks with `qwen2.5:7b` (28 November 2026)
+
+| Test | What was done | Result | Verdict |
+| --- | --- | --- | --- |
+| T-7 (FR-7) | eggs, rice, spinach; spinach marked "use first" | Spinach shows an orange dot, colour and "Use first" label; a note explains the mark | Pass |
+| T-14 (FR-14) | Same input, all basics, stove, pan, pot | 3 recipe cards, each with spinach highlighted (NFR-2 visible); about 21 s in total | Pass |
+| T-18 (FR-18) | potatoes, eggs, cheese (eggs, cheese flagged); stove, pot, oven, no pan | No invalid recipe shown, but 0 recipes and "fits all your settings" although no option was set: D-11 and D-12 seen by the user | Pass for FR-18; shows D-11, D-12 |
+| T-N3 (NFR-3) | Developer tools, Network tab, one Generate | 7 requests, all to `http://localhost:8000` (127.0.0.1): `ai-ideas`, 3 x `generate-ai`, 3 x `recipe-image`. The photo search is passed on by the server to Pixabay (no key set on the tester's PC, so nothing left the PC); accepted, DECIDE-9 | Pass |
+| T-N6 (NFR-6) | Closed the tab, opened the page again | Kitchen kept (FR-50); fridge empty, no recipes, servings 1, options at default. "Quick add" is a fixed list, nothing remembered | Pass |
+| T-N4 (NFR-4) | Ollama quit, Generate pressed 10 times | Notice in 10 of 10 tries, 14 words, says what to do; 0 recipes, no crash | Pass |
+| Quick add (FR-53+) | Used on the page | Adds the grocery with its usual unit; shows only groceries not yet in the fridge | Pass |
+
+Observation: in one run the three dishes were nearly the same ("Spinach Rice", "Spinach and Rice
+Bowl", "One-Pot Spinach and Rice"); the next run gave three different dishes (frittata, fried
+rice, soup). The rule against near-identical dishes does not catch every case.
+
 ### Still to test
 
-- In the browser: T-N3 (network tab), T-N4 (Ollama off, Generate 10 times), T-N6, and the page
-  parts of T-7, T-14, T-18.
-- After the fixes of D-10 to D-13: the tests turn red (strict xfail); remove the markers, run the
-  suite and `run_20_inputs.py` again (regression).
+- Regression after the fixes of D-10 to D-13: the tests turn red (strict xfail); remove the
+  markers, run `uv run pytest` and `systemtest/run_20_inputs.py` again. NFR-5 should be measured
+  again then, with no other programs open on the PC.
 - Acceptance test with fellow students (validation).
 
 ## Regression round (23 November 2026)
