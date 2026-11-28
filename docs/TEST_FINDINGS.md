@@ -2,8 +2,9 @@
 
 Status: 28 November 2026 (second regression round, after PR #10 to #12) · Tester: Muaz
 
-Defects D-1 to D-9 are fixed: every test that proved them passes on `main`. One new defect,
-D-10, was found while re-testing the D-9 fix. Every expected result in the tests comes from
+Defects D-1 to D-9 are fixed: every test that proved them passes on `main`. Four new defects
+were found on 28 November: D-10 while re-testing the D-9 fix, D-11 to D-13 in the 20-input
+system test with `qwen2.5:7b`. Each has a test marked `xfail(strict=True)`. Every expected result in the tests comes from
 the SRD (`docs/SRD.pdf`, decisions in `docs/SRD_2.0_status.md`), not from the code.
 Run `cd backend && uv run pytest` to reproduce.
 
@@ -16,7 +17,7 @@ no test skipped or deleted.
 
 | Result | 23 Nov | 28 Nov |
 | --- | --- | --- |
-| Whole suite | 159 pass, 4 fail on purpose (D-8, D-9) | 173 pass, 0 fail; with the 5 new tests below: 177 pass, 1 expected failure (D-10) |
+| Whole suite | 159 pass, 4 fail on purpose (D-8, D-9) | 173 pass, 0 fail; with the new tests below: 177 pass, 4 expected failures (D-10 to D-13) |
 | Branch coverage | 75% | 80% |
 | Mutation score | 16 of 18 (89%) | 22 of 22 (100%): 4 new mutants for the new fixes, and M-5 and M-15 are now killed |
 | Lint (`ruff check`) | pass | pass |
@@ -52,6 +53,7 @@ observations for the team, not defects.
 | `test_extra_features.py` (3 tests) | A recipe must use at least 2 of the user's groceries (1 if only 1 is entered); low-carb drops recipes over 35 g carbs per serving, 35 g is kept | Extra features adopted as FR-53+ (DECIDE-6). Closes M-5 and tests the 2-groceries rule in the check itself (M-22) |
 | `test_ai_failures.py::test_t34_missing_model_is_told_apart_from_ollama_off` | "Model not downloaded" and "Ollama not running" give different notices; the first names the model | FR-34 with DECIDE-12 (setup hints kept). Closes M-15 |
 | `test_messages.py::test_d10_unit_advice_fits_the_entered_unit` | D-10 above | FR-36 |
+| D-11, D-12, D-13 tests | See the system test below | Defects found with the real model, reproduced with the fake model so they run in CI |
 
 ### Requirements after the SRD 2.0 decisions (code check, 28 November 2026)
 
@@ -63,12 +65,47 @@ observations for the team, not defects.
 | NFR-6 Data retention | "language" removed (DECIDE-1) | Code check passes for the page: groceries, servings and options are kept in `sessionStorage`, so they are gone when the tab is closed (confirmed in S-11). Server logs keep the AI's dish titles and the photo cache keeps searches for 24 h; accepted (DECIDE-9 dropped) |
 | FR-53+ extra features | Adopted (DECIDE-6) | Photo and credit, options, diets, under 30 min, max calories, wish, "Try 3 other recipes", "also need", warm-up and the 2-groceries rule have tests. Without a test: quick add and the preselected kitchen (page only, browser check) |
 
-### Still to test with the real model (tester's PC, `qwen2.5:7b`)
+### System test with the real model: 20 inputs, `qwen2.5:7b` (28 November 2026)
 
-- T-N1, T-N2, T-N5 (NFR-1, NFR-2, NFR-5 at 60 s): 20 inputs with `backend/systemtest/run_20_inputs.py`;
-  it checks every recipe with its own simple rules (not the app's code) and lists unclear cases for a check by hand.
-- DECIDE-15: recipe quality with 7b (titles, amounts per serving, cooking mistakes), from the same run.
-- T-N3, T-N4, T-N6 and the page parts of T-7, T-14, T-18 in the browser.
+`backend/systemtest/run_20_inputs.py` sends 20 different fridges to the running app the way the
+page does (plan three dishes, then write the three recipes at the same time) and checks every
+recipe with its own simple rules, not with the app's code. Unclear cases were checked by hand.
+Full results: `docs/system_tests/nfr_run_2026-11-28_1647.md`; the 5 failing inputs again with
+the server log: `nfr_run_2026-11-28_1732.md` and `server_log.txt`. Run on the tester's PC (GPU).
+
+| Requirement | Target | Result | Verdict |
+| --- | --- | --- | --- |
+| NFR-1 Correctness | no recipe with an ingredient or appliance outside the input | 0 of 40 recipes (20 cases checked by hand: spices like paprika and cumin, "blend with a fork", "simmer" in a pan; all fine) | Pass |
+| NFR-2 Completeness | every recipe uses a flagged grocery | 0 of 40 recipes without one | Pass |
+| NFR-5 Response time (60 s, DECIDE-4) | at most 1 of 20 over 60 s | 4 of 20 over 60 s (62 to 75 s); 3 of these 4 ended with 0 recipes after retries. Inputs with recipes: mostly 20 to 50 s | Fail, mainly caused by D-11 |
+| FR-14 / FR-19 Three recipes, or say how many | 3 recipes per input | 40 of 60 recipes; 5 of 20 inputs got 0 recipes | See D-11 |
+
+Compared with `qwen2.5:3b` (21 and 23 Nov: 26 to 36 s, one 5-minute timeout, 0 recipes in the
+chicken case), 7b is faster and gives recipes more often.
+
+#### New defects from this run
+
+| # | Defect | SRD | Test (xfail) | Where in the code | Who acts |
+| --- | --- | --- | --- | --- | --- |
+| D-11 | Without a pan, almost no recipe comes back. All 5 inputs with 0 recipes had no pan selected (stove with pot and/or oven). The planning step plans "pan dish" and "skillet" dishes anyway, and the AI writes pan steps; the check then refuses them ("It needs pan"), the retry switches to a microwave or blender, also not selected. The retries are also why NFR-5 failed. | FR-12, FR-27, FR-14 | `tests/test_recipe_rules.py::test_d11_no_pan_means_no_pan_dishes_are_planned` | `app/services/ai_recipe.py`: `pick_ideas()` checks only the oven (`OVEN_DISHES`), not the pan or other appliances | Developers |
+| D-12 | When recipes are refused for a missing appliance, the message says "could not write a recipe that fits all your settings. Try again or loosen one", although no option was set. The reason (the pan) is not named. | FR-36 | `tests/test_messages.py::test_d12_missing_appliance_is_named_not_settings` | `app/services/ai_recipe.py`: appliance problems end in `NO_FITTING_RECIPE` | Developers |
+| D-13 | The basic "pepper" (black pepper) is taken for the user's grocery "bell pepper": the check demands "Give pepper in piece", the recipe is refused, and the user is told to enter bell pepper "in g instead". | FR-29, FR-45 | `tests/test_recipe_rules.py::test_d13_basic_pepper_is_not_the_users_bell_pepper` | `app/services/names.py` / `check()` in `ai_recipe.py`: "pepper" matches "bell pepper" | Developers |
+
+#### Recipe quality with 7b (DECIDE-15)
+
+Better than 3b, but the observations of 23 November remain, so DECIDE-15 is not solved by the
+larger model alone: one serving still uses the whole fridge (10 scrambled eggs, 1 l milk,
+6 tortillas, 500 g rice with 6 eggs); cooking mistakes (500 g rice in "1.5 cups of water",
+a banana milk shake heated in the microwave); titles that do not fit ("Onion and Rice Soup"
+with 400 g chicken, cooked like a risotto). "feta cheese" is refused when the user entered
+"feta" (too strict, like "lemon juice" above).
+
+### Still to test
+
+- In the browser: T-N3 (network tab), T-N4 (Ollama off, Generate 10 times), T-N6, and the page
+  parts of T-7, T-14, T-18.
+- After the fixes of D-10 to D-13: the tests turn red (strict xfail); remove the markers, run the
+  suite and `run_20_inputs.py` again (regression).
 - Acceptance test with fellow students (validation).
 
 ## Regression round (23 November 2026)

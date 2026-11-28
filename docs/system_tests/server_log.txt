@@ -1,0 +1,77 @@
+INFO:     Loading environment from '../.env'
+INFO:     Started server process [19988]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:52127 - "POST /api/ai-warmup HTTP/1.1" 204 No Content
+INFO:     AI ideas try 1: [{'title': 'Cheesy Potato Pancake', 'kind': 'pan dish', 'ingredients': ['potatoes', 'eggs', 'cheese', 'oil', 'flour', 'pepper', 'salt']}, {'title': 'Cheesy Potato Bake', 'kind': 'bake', 'ingredients': ['potatoes', 'cheese', 'butter', 'salt', 'pepper']}, {'title': 'Cheesy Potato Omelette', 'kind': 'pan dish', 'ingredients': ['potatoes', 'eggs', 'cheese', 'oil', 'salt', 'pepper']}] -> ['Cheesy Potato Pancake', 'Cheesy Potato Bake', 'Cheesy Potato Omelette'] []
+INFO:     127.0.0.1:52127 - "POST /api/ai-ideas HTTP/1.1" 200 OK
+INFO:     AI try 1: 'Cheesy Potato Pancake' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Cheesy Potato Omelette' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Cheesy Potato Bake' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 2: 'Cheesy Potato Pancake' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:52127 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Cheesy Mashed Potato Omelette' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:52167 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Cheesy Mashed Potato Bake' problems: ['It needs blender, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:52166 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI ideas try 1: [{'title': 'Salmon Rice', 'kind': 'pan dish', 'ingredients': ['salmon', 'rice', 'oil', 'salt', 'pepper']}, {'title': 'Lemon Rice', 'kind': 'bowl', 'ingredients': ['rice', 'lemon', 'oil', 'salt', 'pepper']}, {'title': 'Simple Salmon', 'kind': 'skillet dish', 'ingredients': ['salmon', 'oil', 'salt', 'pepper']}] -> ['Salmon Rice', 'Lemon Rice', 'Simple Salmon'] []
+INFO:     127.0.0.1:52166 - "POST /api/ai-ideas HTTP/1.1" 200 OK
+INFO:     AI try 1: 'Salmon Rice' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Lemon Rice' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Simple Salmon' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI retry skipped: the first try took too long
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:54413 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Salmon Rice' problems: ['It needs microwave, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:52166 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Lemon Rice' problems: -
+INFO:     AI answer: 1 recipe(s). 
+INFO:     127.0.0.1:54414 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI ideas try 1: [{'title': 'Zucchini Feta Bake', 'kind': 'bake', 'ingredients': ['zucchini', 'feta', 'couscous', 'oil', 'salt', 'pepper']}, {'title': 'Bell Pepper Couscous Salad', 'kind': 'salad', 'ingredients': ['bell pepper', 'couscous', 'oil', 'salt', 'pepper', 'vinegar']}, {'title': 'Zucchini Feta Skillet', 'kind': 'pan dish', 'ingredients': ['zucchini', 'feta', 'couscous', 'oil', 'salt', 'pepper']}] -> ['Zucchini Feta Bake', 'Bell Pepper Couscous Salad', 'Zucchini Feta Skillet'] []
+INFO:     127.0.0.1:54414 - "POST /api/ai-ideas HTTP/1.1" 200 OK
+INFO:     AI try 1: 'Zucchini Feta Bake' problems: ['Give pepper in piece, the unit the user counts bell pepper in.', 'It needs blender, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Bell Pepper Couscous Salad' problems: ['It uses lemon juice, feta cheese, which the user does not have.', 'Give pepper in piece, the unit the user counts bell pepper in.', 'It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Zucchini Feta Skillet' problems: ['It uses feta cheese, which the user does not have.', 'Give pepper in piece, the unit the user counts bell pepper in.', 'It needs pan, which the user does not have. Cook it without.']
+INFO:     AI retry skipped: the first try took too long
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe with only these ingredients. Add one or two more.
+INFO:     127.0.0.1:62918 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Zucchini Feta Bake' problems: -
+INFO:     AI answer: 1 recipe(s). 
+INFO:     127.0.0.1:54414 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Bell Pepper Couscous Salad' problems: ['Give pepper in piece, the unit the user counts bell pepper in.', 'It needs pan, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI kept giving bell pepper in another unit than the one you entered (piece). Try again, or enter it in g instead.
+INFO:     127.0.0.1:62919 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI ideas try 1: [{'title': 'Apple and Egg Breakfast', 'kind': 'pan dish', 'ingredients': ['apples', 'eggs', 'oil', 'salt', 'pepper']}, {'title': 'Apple Pancake', 'kind': 'bake', 'ingredients': ['apples', 'eggs', 'flour', 'butter', 'sugar', 'oil', 'water', 'pepper']}, {'title': 'Apple and Egg Salad', 'kind': 'salad', 'ingredients': ['apples', 'eggs', 'oil', 'vinegar', 'salt', 'pepper']}] -> ['Apple and Egg Breakfast', 'Apple Pancake', 'Apple and Egg Salad'] []
+INFO:     127.0.0.1:62919 - "POST /api/ai-ideas HTTP/1.1" 200 OK
+INFO:     AI try 1: 'Apple and Egg Breakfast' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Apple and Egg Salad' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Apple Pancake' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI retry skipped: the first try took too long
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:55557 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Apple and Egg Breakfast' problems: ['It needs microwave, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:62919 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Apple and Egg Salad' problems: -
+INFO:     AI answer: 1 recipe(s). 
+INFO:     127.0.0.1:55556 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI ideas try 1: [{'title': 'Pumpkin and Onion Frittata', 'kind': 'pan dish', 'ingredients': ['pumpkin', 'onion', 'egg', 'salt', 'pepper', 'butter']}, {'title': 'Creamy Pumpkin Soup', 'kind': 'soup', 'ingredients': ['pumpkin', 'onion', 'cream', 'salt', 'pepper', 'water']}, {'title': 'Pumpkin and Onion Stir-Fry', 'kind': 'pan dish', 'ingredients': ['pumpkin', 'onion', 'oil', 'salt', 'pepper', 'vinegar']}] -> ['Creamy Pumpkin Soup', 'Pumpkin and Onion Stir-Fry'] ['Pumpkin and Onion Frittata needs egg, which the user does not have.']
+INFO:     AI ideas try 2: [{'title': 'Creamy Pumpkin Soup', 'kind': 'soup', 'ingredients': ['pumpkin', 'onion', 'cream', 'salt', 'pepper', 'water']}, {'title': 'Pumpkin and Onion Stir-Fry', 'kind': 'pan dish', 'ingredients': ['pumpkin', 'onion', 'oil', 'salt', 'pepper', 'vinegar']}, {'title': 'Pumpkin and Onion Gratin', 'kind': 'pan dish', 'ingredients': ['pumpkin', 'onion', 'butter', 'flour', 'cream', 'salt', 'pepper']}] -> ['Creamy Pumpkin Soup', 'Pumpkin and Onion Stir-Fry'] ['Pumpkin and Onion Gratin needs an oven, which the user does not have.']
+INFO:     127.0.0.1:55556 - "POST /api/ai-ideas HTTP/1.1" 200 OK
+INFO:     AI try 1: 'Creamy Pumpkin Soup' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Pumpkin and Onion Stir-Fry' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI try 1: 'Pumpkin and Onion Soup' problems: ['It uses vegetable broth, which the user does not have.']
+INFO:     AI retry skipped: the first try took too long
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe with only these ingredients. Add one or two more.
+INFO:     127.0.0.1:58992 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Creamy Pumpkin Soup' problems: ['It needs pan, which the user does not have. Cook it without.']
+INFO:     AI answer: 0 recipe(s). The AI could not write a recipe that fits all your settings. Try again or loosen one.
+INFO:     127.0.0.1:55556 - "POST /api/generate-ai HTTP/1.1" 200 OK
+INFO:     AI try 2: 'Pumpkin and Onion Stir-Fry' problems: -
+INFO:     AI answer: 1 recipe(s). 
+INFO:     127.0.0.1:58991 - "POST /api/generate-ai HTTP/1.1" 200 OK

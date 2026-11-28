@@ -13,6 +13,7 @@ Run it (Ollama running with the model, app started in another terminal):
     uv run uvicorn app.main:app --env-file ../.env        # terminal 1
     uv run python systemtest/run_20_inputs.py             # terminal 2, about 10 to 30 minutes
     uv run python systemtest/run_20_inputs.py --only 3    # quick try with the first 3 inputs
+    uv run python systemtest/run_20_inputs.py --pick 4,7  # only inputs 4 and 7 again
 The results are written to docs/system_tests/.
 """
 
@@ -194,8 +195,11 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://localhost:8000")
     parser.add_argument("--only", type=int, default=len(INPUTS), help="run only the first N")
+    parser.add_argument("--pick", help="run only these inputs, e.g. --pick 4,7,11")
     args = parser.parse_args()
     inputs = INPUTS[: args.only]
+    if args.pick:
+        inputs = [INPUTS[int(n) - 1] for n in args.pick.split(",")]
 
     timeout = httpx.Timeout(REQUEST_TIMEOUT_S)
     async with httpx.AsyncClient(base_url=args.url, timeout=timeout) as client:
