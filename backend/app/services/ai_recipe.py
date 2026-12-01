@@ -17,6 +17,7 @@ what keep the promises the page makes.
 
 import json
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ from app.models import (
     RecipeStyle,
     Step,
 )
-from app.services.names import names_match, same_name
+from app.services.names import FOODS, names_match, same_name
 from app.services.pantry import ALL_BASICS, basics_of, is_pantry
 
 log = logging.getLogger(__name__)
@@ -175,6 +176,9 @@ GLUTEN = {
     "flour", "bread", "pasta", "noodle", "spaghetti", "wheat", "couscous", "barley",
     "breadcrumb", "tortilla", "pita", "cracker", "bulgur", "semolina", "panko",
 }  # fmt: skip
+# Grains that always contain gluten; no other word in the name can make them safe (bug 1:
+# "soy wheat noodles" is still wheat).
+ALWAYS_GLUTEN = {"wheat", "barley", "rye", "spelt", "semolina", "bulgur", "couscous", "seitan"}
 # "almond milk", "rice flour", "vegan butter" ... do not break the diet.
 PLANT_WORDS = {
     "vegan", "plant", "peanut", "almond", "coconut", "oat", "soy", "cashew", "nut", "cocoa",
@@ -416,6 +420,8 @@ def _breaks(diet: Diet, words: set[str]) -> bool:
     if diet == Diet.vegan and words & {"egg", "honey", "mayonnaise"}:
         return True
     if diet == Diet.gluten_free:
+        if words & ALWAYS_GLUTEN:
+            return True
         if words & GLUTEN and not plant:
             return True
         if {"soy", "sauce"} <= words:
@@ -634,13 +640,67 @@ def extras_in(names: list[str], request: AIRequest) -> list[str]:
     ]
 
 
+def _positive(value) -> bool:
+    """True for an amount above 0 ("0 eggs", "-1" and "to taste" are no use of a grocery)."""
+    if isinstance(value, bool):
+        return False
+    try:
+        return float(value) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def usable_steps(answer: dict) -> list[dict]:
+    """The steps with real text, as {"title", "text", "minutes"}; blank ones are dropped
+    (bug 5). Plain strings are accepted as steps without title."""
+    steps = []
+    for item in answer.get("steps") or []:
+        if isinstance(item, str):
+            item = {"title": "", "text": item}
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if text:
+            title = str(item.get("title") or "").strip()
+            steps.append({"title": title, "text": text, "minutes": item.get("minutes")})
+    return steps
+
+
+# Foods that the cooking steps may name; words that are also verbs ("mince", "toast") are
+# left out, so "mince the garlic" is not read as minced meat.
+STEP_FOODS = (FOODS | MEAT | DAIRY | GLUTEN) - {"mince", "toast", "cream", "squash", "jam"}
+
+
+def step_foods(answer: dict, request: AIRequest) -> list[str]:
+    """Foods the steps tell the user to add that are neither in the ingredient list nor
+    available (bug 2): "Stir in the bacon" when only eggs and rice are listed."""
+    listed = set()
+    for item in answer.get("ingredients") or []:
+        listed |= _words(clean_name(item.get("name", "")))
+    have = set().union(*(_words(g.name) for g in request.groceries))
+    basics = selected_basics(request)
+    found = []
+    for step in usable_steps(answer):
+        words = [_singular(w) for w in re.findall(r"[a-z]+", step["text"].lower())]
+        for i, word in enumerate(words):
+            if word not in STEP_FOODS or word in listed or word in have or word in found:
+                continue
+            phrase = " ".join(words[i : i + 2])  # "olive oil", "rice vinegar"
+            if is_pantry(word, basics) or is_pantry(phrase, basics):
+                continue
+            found.append(word)
+    return found
+
+
 def check(answer: dict, request: AIRequest) -> Check:
     result = Check()
-    names = [clean_name(i.get("name", "")) for i in answer.get("ingredients", [])]
-    names = [n for n in names if n]
+    rows = [i for i in answer.get("ingredients") or [] if isinstance(i, dict)]
+    names = [n for n in (clean_name(i.get("name", "")) for i in rows) if n]
 
     groceries = [g.name for g in request.groceries]
-    mine = {g.name for g in (grocery_for(n, request.groceries) for n in names) if g}
+    # Only an ingredient with an amount above 0 uses a grocery (bug 4: "0 eggs" is no egg).
+    measured = [clean_name(i.get("name", "")) for i in rows if _positive(i.get("amount"))]
+    mine = {g.name for g in (grocery_for(n, request.groceries) for n in measured if n) if g}
     result.uses = [g for g in groceries if g in mine]
     result.extras = extras_in(names, request)
     needed = min(MIN_USED, len(groceries))
@@ -669,9 +729,20 @@ def check(answer: dict, request: AIRequest) -> Check:
             f"It needs {', '.join(missing)}, which the user does not have. Cook it without."
         )
 
+    in_steps = step_foods(answer, request)
+    if in_steps:
+        result.extras += [f for f in in_steps if f not in result.extras]
+        result.problems.append(
+            f"The steps add {', '.join(in_steps)}, which is not in the ingredients and the "
+            "user does not have it."
+        )
+
+    step_words = [w for s in usable_steps(answer) for w in _words(s["text"])]
     for diet in request.diets:
         breaking = [n for n in names if _breaks(diet, _words(n))]
+        breaking += [w for w in step_words if w in STEP_FOODS and _breaks(diet, {w})]
         if breaking:
+            breaking = list(dict.fromkeys(breaking))
             result.problems.append(f"{', '.join(breaking)} is not {diet.value}.")
 
     nutrition = answer.get("nutrition") or {}
@@ -682,14 +753,22 @@ def check(answer: dict, request: AIRequest) -> Check:
         elif Diet.low_carb in request.diets and carbs > 35:
             result.problems.append(f"It has {carbs} g carbs per serving; low-carb allows 35 g.")
     calories = nutrition.get("calories")
-    if (
-        request.max_calories
-        and isinstance(calories, (int, float))
-        and calories > request.max_calories * 1.1
-    ):
-        result.problems.append(
-            f"It has {calories} kcal per serving; the limit is {request.max_calories}."
+    if request.max_calories:  # a hard cap (bug 6): no tolerance, no missing estimate
+        usable = (
+            isinstance(calories, (int, float))
+            and not isinstance(calories, bool)
+            and math.isfinite(calories)
+            and calories >= 0
         )
+        if not usable:
+            result.problems.append(
+                f"It has no calorie estimate per serving; give one (at most "
+                f"{request.max_calories} kcal)."
+            )
+        elif calories > request.max_calories:
+            result.problems.append(
+                f"It has {calories} kcal per serving; the limit is {request.max_calories}."
+            )
     minutes = answer.get("ready_in_minutes")
     if request.quick and isinstance(minutes, int) and minutes > QUICK_MINUTES:
         result.problems.append(f"It takes {minutes} minutes; the limit is {QUICK_MINUTES}.")
@@ -697,7 +776,7 @@ def check(answer: dict, request: AIRequest) -> Check:
     ignore = grocery_words(request)
     if any(same_name(title, old) or too_similar(title, old, ignore) for old in request.exclude):
         result.problems.append("It is the same dish as before; write a different one.")
-    if not answer.get("steps") or not names:
+    if not usable_steps(answer) or not names:
         result.problems.append("It has no ingredients or no steps.")
     return result
 
@@ -907,19 +986,10 @@ def to_recipe(answer: dict, request: AIRequest, result: Check) -> Recipe:
 
     appliances = needed_appliances(answer)  # FR-17, from the steps as well
 
-    steps = []
-    for item in answer.get("steps", []):
-        if isinstance(item, str):  # tolerate plain strings
-            item = {"title": "", "text": item}
-        text = str(item.get("text") or "").strip()
-        if text:
-            steps.append(
-                Step(
-                    title=str(item.get("title") or "").strip(),
-                    text=text,
-                    minutes=_int(item.get("minutes"), 1, 600),
-                )
-            )
+    steps = [
+        Step(title=s["title"], text=s["text"], minutes=_int(s["minutes"], 1, 600))
+        for s in usable_steps(answer)  # blank steps dropped (bug 5)
+    ]
 
     nutrition = None
     raw = answer.get("nutrition") or {}

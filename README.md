@@ -58,7 +58,7 @@ docs/              SRD (pdf, docx)
    ```bash
    cd backend
    uv sync
-   uv run uvicorn app.main:app --reload --env-file ../.env
+   uv run uvicorn app.main:app --reload
    ```
 
 Open http://localhost:8000.
@@ -98,6 +98,10 @@ Ollama's experimental image generation was removed in Ollama 0.32.6, so there ar
 generated pictures.
 
 ## Settings (`.env`, all optional)
+
+The app starts without a `.env` file. If `.env` exists in the project root, both
+`docker compose up` and `uv run uvicorn` load it; variables already set in the
+environment win.
 
 | Variable | Default | |
 |---|---|---|

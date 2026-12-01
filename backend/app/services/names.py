@@ -27,11 +27,45 @@ SAME_FOOD_AFTER = {
     "leaf", "leave", "floret", "clove", "piece", "chunk", "slice", "cube", "strip", "half",
     "wedge", "sprig", "stalk",
 }  # fmt: skip
-# Words before the food that make it a different product ("coconut milk", "cream cheese").
-OTHER_FOOD_BEFORE = {
-    "almond", "cashew", "coconut", "oat", "peanut", "soy", "soya", "rice", "cream", "sour",
-    "egg", "corn", "potato", "tomato",
+# Foods, singular. Shared with the recipe checks, which look for them in the cooking steps.
+FOODS = {
+    # meat and fish
+    "chicken", "beef", "pork", "bacon", "ham", "sausage", "lamb", "turkey", "duck", "veal",
+    "salami", "prosciutto", "chorizo", "mince", "steak", "meat", "fish", "salmon", "tuna",
+    "shrimp", "prawn", "anchovy", "cod", "crab", "pancetta", "meatball", "lobster", "mussel",
+    # dairy and eggs
+    "milk", "butter", "cheese", "cream", "yogurt", "yoghurt", "ghee", "parmesan", "mozzarella",
+    "feta", "ricotta", "mascarpone", "quark", "gruyere", "cheddar", "halloumi", "egg",
+    # grains, bread, pasta
+    "flour", "bread", "pasta", "noodle", "spaghetti", "wheat", "couscous", "barley", "rice",
+    "oat", "quinoa", "bulgur", "semolina", "tortilla", "pita", "cracker", "breadcrumb",
+    "panko", "corn", "polenta", "toast",
+    # vegetables and legumes
+    "tomato", "potato", "onion", "garlic", "carrot", "spinach", "mushroom", "zucchini",
+    "courgette", "eggplant", "aubergine", "broccoli", "cauliflower", "cabbage", "lettuce",
+    "cucumber", "celery", "leek", "pea", "bean", "lentil", "chickpea", "kale", "avocado",
+    "olive", "asparagus", "beetroot", "radish", "squash", "pumpkin", "tofu",
+    # fruit, nuts, seeds, sweet
+    "apple", "banana", "lemon", "lime", "orange", "berry", "strawberry", "raspberry",
+    "blueberry", "cherry", "plum", "grape", "mango", "pineapple", "peach", "pear", "raisin",
+    "almond", "hazelnut", "walnut", "cashew", "peanut", "pistachio", "pecan", "macadamia",
+    "coconut", "soy", "soya", "sesame", "hemp", "chocolate", "cocoa", "honey", "jam",
 }  # fmt: skip
+# Food words that, put before another food, only name a kind of it ("cherry tomatoes",
+# "olive oil", "cheddar cheese", "basmati rice").
+KINDS = {
+    "cherry", "plum", "grape", "olive", "cheddar", "mozzarella", "parmesan", "feta",
+    "gruyere", "halloumi",
+}  # fmt: skip
+# Other words before a food that make it a different product ("sweet potato", "sour cream").
+OTHER_FOOD_BEFORE = {"sweet", "sour", "ice", "cream", "rice", "egg", "corn", "potato", "tomato"}
+
+
+def _other_product(word: str) -> bool:
+    """True if a word before a food turns it into another product ("hazelnut milk")."""
+    if word in OTHER_FOOD_BEFORE:
+        return True
+    return word in FOODS and word not in KINDS
 
 
 def names_match(a: str, b: str) -> bool:
@@ -39,8 +73,8 @@ def names_match(a: str, b: str) -> bool:
     the longer one, and the extra words do not turn it into another product.
 
     "tomatoes" ~ "cherry tomato", "chicken" ~ "chicken breast", "oil" ~ "olive oil";
-    but "egg" !~ "eggplant", "chicken" !~ "chicken stock", "milk" !~ "coconut milk",
-    "tomato" !~ "tomato paste" (DECIDE-11).
+    but "egg" !~ "eggplant", "chicken" !~ "chicken stock", "milk" !~ "coconut milk" or
+    "hazelnut milk", "tomato" !~ "tomato paste" (DECIDE-11).
     """
     list_a, list_b = _word_list(a), _word_list(b)
     if not list_a or not list_b:
@@ -54,8 +88,8 @@ def names_match(a: str, b: str) -> bool:
             continue
         if i > head and word not in SAME_FOOD_AFTER:
             return False  # "chicken stock", "tomato paste", "egg noodles"
-        if i < head and word in OTHER_FOOD_BEFORE:
-            return False  # "coconut milk", "cream cheese"
+        if i < head and _other_product(word):
+            return False  # "hazelnut milk", "cream cheese", "garlic bread", "sweet potato"
     return True
 
 
