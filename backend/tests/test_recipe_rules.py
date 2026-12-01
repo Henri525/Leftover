@@ -136,11 +136,10 @@ def test_t20_recipe_needing_more_than_entered_is_dropped():  # FR-20
 
 
 # --- Defects from the 20-input system test with qwen2.5:7b (28 Nov 2026) ---------------------
-# docs/system_tests/server_log.txt shows the reasons. Marked xfail(strict=True) so CI stays
-# green; once a defect is fixed its test turns red as a reminder to remove the marker.
+# docs/system_tests/server_log.txt shows the reasons. Fixed on 1 Dec 2026 (xfail markers
+# removed).
 
 
-@pytest.mark.xfail(strict=True, reason="D-13 open: basic pepper is taken for the bell pepper")
 def test_d13_basic_pepper_is_not_the_users_bell_pepper():  # FR-29, FR-45
     the_fridge = fridge(("bell pepper", 2, "piece"), ("couscous", 300, "g"))
     with_black_pepper = recipe(
@@ -149,7 +148,6 @@ def test_d13_basic_pepper_is_not_the_users_bell_pepper():  # FR-29, FR-45
     assert is_kept(with_black_pepper, the_fridge)
 
 
-@pytest.mark.xfail(strict=True, reason="D-11 open: planning checks only the oven")
 def test_d11_no_pan_means_no_pan_dishes_are_planned():  # FR-12, FR-27
     from tests.test_ai_recipe import ideas
 
