@@ -48,8 +48,8 @@ MUTANTS = [
     ("M-15", "FR-34", "app/services/ai_recipe.py", "    if response.status_code == 404:", "    if False:",
      "'model not downloaded' is reported as 'Ollama not running'"),
     # New rules added by the team on 21 Nov 2026 (fixes for D-1, D-2, D-5)
-    ("M-16", "FR-12", "app/services/ai_recipe.py", "    if missing:\n        result.problems.append(",
-     "    if False:\n        result.problems.append(", "appliance check switched off (D-1 fix)"),
+    ("M-16", "FR-12", "app/services/ai_recipe.py", "    if missing:\n        result.appliances += missing",
+     "    if False:\n        result.appliances += missing", "appliance check switched off (D-1 fix)"),
     ("M-17", "FR-20", "app/services/ai_recipe.py", "    for problem in quantity_problems(answer, request):",
      "    for problem in []:", "amount check switched off (D-2 fix)"),
     ("M-18", "FR-44", "app/models.py", "servings: int = Field(default=1, ge=1, le=6)",
