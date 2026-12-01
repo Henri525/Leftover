@@ -367,14 +367,60 @@ function renderIngredients() {
   renderSuggestions();
 }
 
+// Words for the units of FR-22 that people type in the name field ("300g spinach").
+const UNIT_WORDS = {
+  g: "g", gr: "g", gram: "g", grams: "g", gramm: "g",
+  kg: "kg", kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg",
+  ml: "ml", milliliter: "ml", milliliters: "ml", millilitre: "ml", millilitres: "ml",
+  l: "l", liter: "l", liters: "l", litre: "l", litres: "l",
+  piece: "piece", pieces: "piece", pc: "piece", pcs: "piece", x: "piece"
+};
+const AMOUNT = String.raw`(\d+(?:[.,]\d+)?)\s*([a-z]+\b)?`;
+
+// "3 eggs", "300g spinach", "1,5 l milk", "spinach 300 g" -> name, quantity and unit.
+// Returns null when the text has no amount; unit is null when none was typed.
+function parseEntry(text) {
+  const forms = [
+    new RegExp(`^${AMOUNT}\\s*(?:of\\s+)?(\\p{L}.*)$`, "iu"), // amount first
+    new RegExp(`^(\\p{L}.*?)\\s+${AMOUNT}$`, "iu") // amount last
+  ];
+  for (const [index, form] of forms.entries()) {
+    const match = text.match(form);
+    if (!match) continue;
+    const [number, word, rest] = index === 0
+      ? [match[1], match[2], match[3]]
+      : [match[2], match[3], match[1]];
+    let name = rest;
+    let unit = null; // no unit typed
+    if (word) {
+      const known = UNIT_WORDS[word.toLowerCase()];
+      if (known) unit = known;
+      else if (index === 0) name = `${word} ${rest}`; // "3 eggs": "eggs" is the name
+      else continue; // "eggs 3 large" is not an amount at the end
+    }
+    return { name: name.trim(), quantity: Number(number.replace(",", ".")), unit };
+  }
+  return null;
+}
+
 // Adds the grocery of the form, or saves the changed amount of the one being edited.
 function addIngredient() {
-  const name = input.value.trim().replace(/\s+/g, " ").toLowerCase();
+  let name = input.value.trim().replace(/\s+/g, " ").toLowerCase();
   const quantityText = quantityInput.value.trim();
+  let quantity = quantityText === "" ? null : Number(quantityText.replace(",", "."));
+  let unit = unitInput.value;
+  const typed = parseEntry(name);
+  if (typed && typed.name) {
+    // The amount typed with the name counts. Without a typed unit, the unit chosen in the
+    // menu is used, or pieces ("3 eggs").
+    name = typed.name;
+    quantity = typed.quantity;
+    unit = typed.unit || unit || "piece";
+  }
   const item = {
     name,
-    quantity: quantityText === "" ? null : Number(quantityText.replace(",", ".")),
-    unit: unitInput.value,
+    quantity,
+    unit,
     flagged: editing >= 0 ? state.ingredients[editing].flagged : false
   };
 
