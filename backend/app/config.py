@@ -1,7 +1,38 @@
-"""Settings read from environment variables (see .env.example)."""
+"""Settings read from environment variables (see .env.example).
+
+A `.env` file in the project root is optional. If it exists, its settings are loaded here,
+so `uvicorn app.main:app` works with and without it. Variables already set in the
+environment win, so Docker Compose's OLLAMA_URL keeps its precedence.
+"""
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
+def load_env_file(path: Path) -> None:
+    """Set KEY=VALUE lines of `path` that are not set yet. A missing file is fine."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (FileNotFoundError, IsADirectoryError, PermissionError):
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()  # inline comment
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_env_file(ENV_FILE)
 
 
 @dataclass(frozen=True)

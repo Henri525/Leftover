@@ -61,6 +61,7 @@ BASICS: dict[str, tuple[Basic, ...]] = {
             "apple cider vinegar",
             "cider vinegar",
             "balsamic vinegar",
+            "rice vinegar",
         )
     },
     "water": (Basic.water,),
