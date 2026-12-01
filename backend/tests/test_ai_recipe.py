@@ -109,7 +109,8 @@ def test_prompt_names_groceries_amounts_basics_appliances_and_flagged():
     req = request("eggs", "rice", "spinach", flagged=("spinach",), basics=["salt", "oil"],
                   appliances=["stove", "pan"])  # fmt: skip
     prompt = ai_recipe.build_prompt(req)
-    assert "eggs (6 piece), rice (500 g), spinach (200 g)" in prompt
+    assert "eggs (up to 6 piece), rice (up to 500 g), spinach (up to 200 g)" in prompt
+    assert "upper limits, not amounts to use up" in prompt
     assert "at least one of these, they go off soon: spinach" in prompt
     assert "basics the user has: oil and salt." in prompt
     assert "Appliances the user has: stove, pan." in prompt
@@ -208,7 +209,7 @@ def test_at_least_one_flagged_grocery_is_used():  # FR-13
     no_flagged = answer("Plain Rice", ("rice", 300, "g"), ("salt", 1, "tsp"))
     req_one = request("rice", "eggs", "spinach", flagged=("spinach", "eggs"))
     assert "use at least one" in " ".join(ai_recipe.check(no_flagged, req_one).problems)
-    egg_rice = answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 300, "g"))
+    egg_rice = answer("Egg Rice", ("eggs", 2, "piece"), ("rice", 200, "g"))
     assert ai_recipe.check(egg_rice, req).ok  # eggs is flagged, spinach is not needed too
 
 
@@ -227,7 +228,7 @@ def test_amounts_of_one_grocery_are_added_up():
 
 def test_amounts_are_converted_between_g_and_kg_and_ml_and_l():  # FR-45
     req = AIRequest(groceries=[grocery("rice", quantity=0.5, unit="kg"),
-                               grocery("milk", quantity=1, unit="l")])  # fmt: skip
+                               grocery("milk", quantity=1, unit="l")], servings=4)  # fmt: skip
     fits = answer("Rice Pudding", ("rice", 400, "g"), ("milk", 800, "ml"))
     assert ai_recipe.check(fits, req).ok
     too_much = answer("Rice Pudding", ("rice", 600, "g"), ("milk", 2, "l"))
@@ -544,3 +545,26 @@ def test_without_options_the_message_does_not_blame_settings():  # D-12
     empty["steps"] = []
     response, _ = run(request("eggs", "rice"), empty, empty)
     assert response.message == ai_recipe.NO_PASSING_RECIPE
+
+
+def test_far_more_than_a_portion_per_serving_is_refused():  # whole bag of rice for one
+    req = request("eggs", "rice", "spinach")  # 1 serving, 500 g rice in the fridge
+    all_the_rice = answer("Spinach Rice", ("rice", 400, "g"), ("eggs", 3, "piece"))
+    problems = " ".join(ai_recipe.check(all_the_rice, req).problems)
+    assert "400 g rice per serving" in problems
+    assert "does not have to use up everything" in problems
+    normal = answer("Spinach Rice", ("rice", 80, "g"), ("eggs", 2, "piece"))
+    assert ai_recipe.check(normal, req).ok
+
+
+def test_portions_scale_with_the_servings():
+    four = request("eggs", "rice", servings=4)
+    assert ai_recipe.check(answer("Rice", ("rice", 400, "g"), ("eggs", 4, "piece")), four).ok
+    assert ai_recipe.portion_limit("chicken stock") is None
+    assert ai_recipe.portion_limit("cooked rice") == ("amount", 500.0)
+
+
+def test_too_much_per_serving_gets_its_own_message():
+    greedy = answer("Rice", ("rice", 450, "g"), ("eggs", 2, "piece"))
+    response, _ = run(request("eggs", "rice"), greedy, greedy)
+    assert response.message.startswith("The AI kept using far too much rice per serving")
