@@ -710,8 +710,11 @@ async function paintPictureNow(recipe, card) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: recipe.title,
-        ingredients: recipe.ingredients.filter((item) => !item.pantry).map((item) => item.name),
+        title: recipe.title.slice(0, 120), // the server's length limits
+        ingredients: recipe.ingredients
+          .filter((item) => !item.pantry)
+          .map((item) => item.name.slice(0, 60))
+          .slice(0, 20),
         avoid: usedPhotos.slice(-10)
       }),
       signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS)
@@ -910,6 +913,12 @@ function inputIsReady() {
 }
 
 class InputError extends Error {}
+class BusyError extends Error {} // 429: too many requests (see backend/app/services/limits.py)
+
+async function busyError(response) {
+  const data = await response.json().catch(() => ({}));
+  return new BusyError(typeof data.detail === "string" ? data.detail : "Please try again in a minute.");
+}
 
 // One POST with a timeout. Returns the parsed answer; throws InputError for a 422.
 async function postJSON(url, body, timeoutMs) {
@@ -924,6 +933,7 @@ async function postJSON(url, body, timeoutMs) {
     const reason = Array.isArray(detail.detail) ? detail.detail[0]?.msg : "";
     throw new InputError((reason || "Something in the form is not valid.").replace(/^Value error, /, ""));
   }
+  if (response.status === 429) throw await busyError(response);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
   if (!Array.isArray(data.recipes)) throw new Error("Unreadable answer");
@@ -934,6 +944,10 @@ function renderError(error) {
   console.error(error);
   if (error instanceof InputError) {
     renderNotice("Please check your input.", error.message);
+    return;
+  }
+  if (error instanceof BusyError) {
+    renderNotice("Leftover is busy right now.", error.message);
     return;
   }
   const preview = location.hostname.endsWith("github.io");
@@ -971,6 +985,7 @@ async function planIdeas(request) {
     signal: AbortSignal.timeout(AI_TIMEOUT_MS)
   });
   if (response.status === 422) return { ideas: [] }; // the recipe requests will report it
+  if (response.status === 429) throw await busyError(response);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -1029,7 +1044,7 @@ async function findAIRecipes() {
         const key = recipe.title.trim().toLowerCase();
         if (seen.has(key)) return; // the same dish twice: show it once
         seen.add(key);
-        exclude.push(recipe.title);
+        exclude.push(recipe.title.slice(0, 120));
 
         await openSlots();
         const card = recipeCard(recipe, slot);

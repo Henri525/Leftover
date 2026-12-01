@@ -95,3 +95,16 @@ def test_missing_photo_key_gives_a_message(monkeypatch):
 
 def test_frontend_is_served():
     assert "Leftover" in client.get("/").text
+
+
+def test_a_flood_of_ai_requests_gets_429(fake_ai, monkeypatch):  # security: request limits
+    from app.services.limits import ai_limiter
+
+    monkeypatch.setattr(ai_limiter, "per_minute", 2)
+    fake_ai.extend([FRIED_RICE, FRIED_RICE])
+    body = {"groceries": GROCERIES}
+    assert client.post("/api/generate-ai", json=body).status_code == 200
+    assert client.post("/api/generate-ai", json=body).status_code == 200
+    refused = client.post("/api/generate-ai", json=body)
+    assert refused.status_code == 429
+    assert "Too many requests" in refused.json()["detail"]
