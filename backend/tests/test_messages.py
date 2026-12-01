@@ -84,7 +84,6 @@ def test_d9_unit_problem_is_named_not_settings(monkeypatch):  # FR-36
 # pieces, and the message tells the user to enter eggs "in g instead", which they already did.
 
 
-@pytest.mark.xfail(strict=True, reason="D-10 open: fix in ai_recipe.WRONG_UNIT, then remove this")
 def test_d10_unit_advice_fits_the_entered_unit(monkeypatch):  # FR-36
     async def eggs_in_pieces(messages, schema=None):
         return answer("Egg Rice", ("eggs", 3, "piece"), ("rice", 200, "g"))
@@ -108,7 +107,6 @@ def test_d10_unit_advice_fits_the_entered_unit(monkeypatch):  # FR-36
 # recipes and the user read "fits all your settings", although no option was set.
 
 
-@pytest.mark.xfail(strict=True, reason="D-12 open: appliance problems end in NO_FITTING_RECIPE")
 def test_d12_missing_appliance_is_named_not_settings(monkeypatch):  # FR-36
     async def always_a_pan(messages, schema=None):
         return answer("Egg Fried Rice", ("eggs", 2, "piece"), ("rice", 200, "g"))

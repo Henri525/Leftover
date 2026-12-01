@@ -521,3 +521,26 @@ def test_stock_is_not_the_users_chicken():  # DECIDE-11, NFR-1, NFR-2
     result = ai_recipe.check(stock, req)
     assert result.extras == ["chicken stock"]
     assert "none of chicken" in " ".join(result.problems)
+
+
+def test_pick_ideas_refuses_dishes_that_need_a_missing_pot_or_stove():  # D-11
+    req = request("eggs", "rice", appliances=["oven", "microwave"])
+    answer = ideas(("Egg Fried Rice", "pan dish"), ("Rice Soup", "soup"),
+                   ("Baked Rice Cakes", "bake"))  # fmt: skip
+    plan = ai_recipe.pick_ideas(answer, req)
+    assert plan.ideas == ["Baked Rice Cakes"]
+    assert "needs a stove and a pan" in plan.problems[0]
+    assert "needs a stove and a pot" in plan.problems[1]
+
+
+def test_prompt_names_every_missing_appliance():  # D-11
+    prompt = ai_recipe.build_ideas_prompt(request("eggs", appliances=["stove", "pot"]))
+    assert "There is no pan" in prompt and "There is no oven" in prompt
+    assert "one pan or skillet dish" not in prompt and "one soup or stew" in prompt
+
+
+def test_without_options_the_message_does_not_blame_settings():  # D-12
+    empty = answer("Nothing", ("eggs", 2, "piece"))
+    empty["steps"] = []
+    response, _ = run(request("eggs", "rice"), empty, empty)
+    assert response.message == ai_recipe.NO_PASSING_RECIPE

@@ -39,7 +39,7 @@ from app.models import (
     Step,
 )
 from app.services.names import names_match, same_name
-from app.services.pantry import ALL_BASICS, is_pantry
+from app.services.pantry import ALL_BASICS, basics_of, is_pantry
 
 log = logging.getLogger(__name__)
 
@@ -194,11 +194,16 @@ NOT_ENOUGH = (
 )
 WRONG_UNIT = (
     "The AI kept giving {names} in another unit than the one you entered ({units}). "
-    "Try again, or enter {it} in g instead."
+    "Try again, or enter {it} in {other} instead."
+)
+NO_APPLIANCE = (
+    "The AI kept writing recipes that need {appliances}, which you did not select in your "
+    "kitchen. Try again, or select {it} if you have {it}."
 )
 NO_FITTING_RECIPE = (
     "The AI could not write a recipe that fits all your settings. Try again or loosen one."
 )
+NO_PASSING_RECIPE = "The AI could not write a recipe that passes all checks. Please try again."
 
 # Small models like to write "2 tbsp spinach" as a name; the amount has its own field.
 LEADING_AMOUNT = re.compile(
@@ -237,6 +242,7 @@ class Check:
     uses: list[str] = field(default_factory=list)  # the user's groceries the recipe uses
     extras: list[str] = field(default_factory=list)  # not on the list and no pantry basic
     short: list[str] = field(default_factory=list)  # groceries it needs more of than entered
+    appliances: list[str] = field(default_factory=list)  # needed but not selected (D-12)
     units: list[str] = field(default_factory=list)  # groceries given in another kind of unit
     problems: list[str] = field(default_factory=list)  # every broken rule, for the retry
 
@@ -271,12 +277,27 @@ def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
+def _a(word: str) -> str:
+    return f"an {word}" if word[0] in "aeiou" else f"a {word}"
+
+
 def _number(value: float) -> str:
     return f"{value:g}"
 
 
 def amount_text(grocery: Grocery) -> str:
     return f"{_number(grocery.quantity)} {grocery.unit.value}"
+
+
+# What the model is told when an appliance is missing (D-11).
+NO_APPLIANCE_RULE = {
+    Appliance.stove: "There is no stove: nothing cooked on the stove, in a pan or in a pot.",
+    Appliance.oven: "There is no oven: nothing baked or roasted in the oven.",
+    Appliance.pan: "There is no pan: nothing fried, sauteed or cooked in a pan or skillet.",
+    Appliance.pot: "There is no pot: no soup, stew or anything boiled.",
+    Appliance.microwave: "There is no microwave.",
+    Appliance.blender: "There is no blender: nothing blended or pureed.",
+}
 
 
 def request_lines(request: AIRequest) -> list[str]:
@@ -306,8 +327,8 @@ def request_lines(request: AIRequest) -> list[str]:
         ),
         f"Appliances the user has: {', '.join(appliances) or 'none'}. Use no other appliance.",
     ]
-    if Appliance.oven not in selected_appliances(request):
-        lines.append("There is no oven: nothing baked or roasted in the oven.")
+    have = selected_appliances(request)
+    lines += [NO_APPLIANCE_RULE[a] for a in NO_APPLIANCE_RULE if a not in have]
 
     lines += ["", f"Style: {STYLE_TEXT[request.style]}"]
     if request.diets:
@@ -408,6 +429,30 @@ OVEN_DISHES = re.compile(
     r"|\blasagn|\bmuffins?\b|\bcake\b|\bpie\b|\bquiche\b|\bcrumble\b",
     re.IGNORECASE,
 )
+# Dishes that need a pan or a pot, recognised from the planned title or kind (D-11).
+PAN_DISHES = re.compile(
+    r"\bpan\b|\bskillet\b|\bstir[- ]?fr|\bfr(?:y|ied|itter)|\bpancakes?\b|\bomelet"
+    r"|\bfrittata\b|\bsaut[ée]|\bhash\b|\bquesadilla|\bscramble",
+    re.IGNORECASE,
+)
+POT_DISHES = re.compile(
+    r"\bsoups?\b|\bstews?\b|\bboiled\b|\bporridge\b|\bcongee\b|\bchowder\b|\bbroth\b"
+    r"|\brisotto\b|\bcurry\b",
+    re.IGNORECASE,
+)
+
+
+def missing_for_dish(title: str, kind: str, have: set[Appliance]) -> list[Appliance]:
+    """The appliances a planned dish obviously needs but the user has not selected."""
+    text = f"{title} {kind}"
+    needs = set()
+    if OVEN_DISHES.search(text):
+        needs.add(Appliance.oven)
+    if PAN_DISHES.search(text):
+        needs |= {Appliance.pan, Appliance.stove}
+    if POT_DISHES.search(text):
+        needs |= {Appliance.pot, Appliance.stove}
+    return [a for a in Appliance if a in needs and a not in have]
 
 
 def _step_text(answer: dict) -> str:
@@ -462,10 +507,14 @@ def to_measure(amount: float, unit: str) -> tuple[str, float] | None:
 
 
 def grocery_for(name: str, groceries: list[Grocery]) -> Grocery | None:
-    """The user's grocery an ingredient of the recipe stands for."""
+    """The user's grocery an ingredient of the recipe stands for. A basic named on its own
+    ("pepper", "oil") is the basic, not a grocery that merely contains the word ("bell
+    pepper", "chili oil"), unless the user entered exactly that name (D-13)."""
     for grocery in groceries:
         if same_name(grocery.name, name):
             return grocery
+    if basics_of(name):
+        return None
     return next((g for g in groceries if names_match(g.name, name)), None)
 
 
@@ -525,7 +574,8 @@ def check(answer: dict, request: AIRequest) -> Check:
     names = [n for n in names if n]
 
     groceries = [g.name for g in request.groceries]
-    result.uses = [g for g in groceries if any(names_match(g, n) for n in names)]
+    mine = {g.name for g in (grocery_for(n, request.groceries) for n in names) if g}
+    result.uses = [g for g in groceries if g in mine]
     result.extras = extras_in(names, request)
     needed = min(MIN_USED, len(groceries))
     if result.extras:
@@ -545,6 +595,7 @@ def check(answer: dict, request: AIRequest) -> Check:
         ]
     missing = [a.value for a in needed_appliances(answer) if a not in selected_appliances(request)]
     if missing:
+        result.appliances += missing
         result.problems.append(
             f"It needs {', '.join(missing)}, which the user does not have. Cook it without."
         )
@@ -621,7 +672,14 @@ FILLER = {
 
 
 def build_ideas_prompt(request: AIRequest) -> str:
-    bake = "oven bake, " if Appliance.oven in selected_appliances(request) else ""
+    have = selected_appliances(request)
+    stove = Appliance.stove in have
+    kinds = [
+        *(["one pan or skillet dish"] if stove and Appliance.pan in have else []),
+        *(["one soup or stew"] if stove and Appliance.pot in have else []),
+        *(["one oven bake"] if Appliance.oven in have else []),
+        "salad or bowl",
+    ]
     return "\n".join(
         [
             "Suggest three dishes for this request.",
@@ -629,8 +687,8 @@ def build_ideas_prompt(request: AIRequest) -> str:
             "",
             "The three dishes must be clearly different from each other:",
             (
-                "- different kinds of dish (for example one pan or skillet dish, one soup or "
-                f"stew, one {bake}salad or bowl), where that fits the request;"
+                f"- different kinds of dish (for example {', '.join(kinds)}), where that fits "
+                "the request and the appliances;"
             ),
             "- different main flavours, not the same dish under another name.",
             (
@@ -672,7 +730,7 @@ def pick_ideas(answer: dict, request: AIRequest) -> Plan:
     repeats. Fewer than three is possible; the reasons are kept for the retry."""
     plan, kinds = Plan(), []
     ignore = grocery_words(request)
-    oven = Appliance.oven in selected_appliances(request)
+    have = selected_appliances(request)
     for item in answer.get("ideas") or []:
         item = item if isinstance(item, dict) else {}
         title = str(item.get("title") or "").strip()[:120]
@@ -687,8 +745,10 @@ def pick_ideas(answer: dict, request: AIRequest) -> Plan:
             )
             plan.extras += [e for e in extras if e not in plan.extras]
             continue
-        if not oven and OVEN_DISHES.search(f"{title} {kind}"):
-            plan.problems.append(f"{title} needs an oven, which the user does not have.")
+        missing = missing_for_dish(title, kind, have)
+        if missing:  # D-11: not only the oven
+            needs = _and([_a(a.value) for a in missing])
+            plan.problems.append(f"{title} needs {needs}, which the user does not have.")
             continue
         if any(too_similar(title, t, ignore) for t in plan.ideas):
             plan.problems.append(f"{title} is the same dish as another one.")
@@ -914,9 +974,15 @@ async def generate(request: AIRequest) -> GenerateResponse:
         return GenerateResponse(recipes=[], message=NOT_ENOUGH.format(names=_and(result.short[:3])))
     if result.units:  # D-9: name the grocery and its unit, not "your settings"
         names = list(dict.fromkeys(result.units))[:3]
-        units = _and([next(g.unit.value for g in request.groceries if g.name == n) for n in names])
+        entered = [next(g.unit.value for g in request.groceries if g.name == n) for n in names]
         it = "it" if len(names) == 1 else "them"
-        return GenerateResponse(
-            recipes=[], message=WRONG_UNIT.format(names=_and(names), units=units, it=it)
-        )
-    return GenerateResponse(recipes=[], message=NO_FITTING_RECIPE)
+        other = "g" if entered[0] == "piece" else "piece"  # D-10: the other kind of unit
+        message = WRONG_UNIT.format(names=_and(names), units=_and(entered), it=it, other=other)
+        return GenerateResponse(recipes=[], message=message)
+    if result.appliances:  # D-12: name the missing appliance
+        missing = list(dict.fromkeys(result.appliances))
+        it = "it" if len(missing) == 1 else "them"
+        needs = _and([_a(a) for a in missing])
+        return GenerateResponse(recipes=[], message=NO_APPLIANCE.format(appliances=needs, it=it))
+    options = request.diets or request.quick or request.max_calories or request.style != "easy"
+    return GenerateResponse(recipes=[], message=NO_FITTING_RECIPE if options else NO_PASSING_RECIPE)
