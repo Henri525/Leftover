@@ -3,7 +3,8 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
+      # Only this computer can open Leftover, not others in the same (Wi-Fi) network.
+      - "127.0.0.1:8000:8000"
     # Optional: loaded if it exists, so a fresh checkout starts without it (Compose 2.24+).
     env_file:
       - path: .env

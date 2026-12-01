@@ -60,6 +60,14 @@ class Picture:
 
 
 _cache: dict[tuple[str, str], tuple[float, list[Picture]]] = {}
+CACHE_MAX = 500  # searches kept at most; the oldest go first, so the memory stays small
+
+
+def _remember(key: tuple[str, str], pictures: list[Picture]) -> None:
+    _cache.pop(key, None)
+    _cache[key] = (time.monotonic(), pictures)
+    while len(_cache) > CACHE_MAX:
+        del _cache[next(iter(_cache))]  # dicts keep insertion order: this is the oldest
 
 
 def _keywords(text: str) -> list[str]:
@@ -193,7 +201,7 @@ async def picture_for(title: str, ingredients: list[str], avoid: list[str] | Non
             pictures = cached[1]
         else:
             pictures = await search(query)
-            _cache[key] = (time.monotonic(), pictures)
+            _remember(key, pictures)
         for picture in pictures:
             if picture.url in taken:
                 continue

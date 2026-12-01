@@ -42,6 +42,10 @@ class Settings:
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     # Longest wait for one answer of the model (SDD AD-4). A retry starts only within 30 s.
+    # Limits against too many requests (see app/services/limits.py).
+    ai_requests_per_minute: int = int(os.getenv("AI_REQUESTS_PER_MINUTE", "30"))
+    ai_max_busy: int = int(os.getenv("AI_MAX_BUSY", "6"))
+    photo_requests_per_minute: int = int(os.getenv("PHOTO_REQUESTS_PER_MINUTE", "60"))
     ollama_timeout_s: float = float(os.getenv("OLLAMA_TIMEOUT_S", "60"))
     # The chef prompt plus rules is long; a small context would cut it off.
     ollama_num_ctx: int = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
