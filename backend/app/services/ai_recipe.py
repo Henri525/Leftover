@@ -200,6 +200,10 @@ NO_APPLIANCE = (
     "The AI kept writing recipes that need {appliances}, which you did not select in your "
     "kitchen. Try again, or select {it} if you have {it}."
 )
+TOO_BIG = (
+    "The AI kept using far too much {names} per serving. Please try again, or enter a "
+    "smaller amount."
+)
 NO_FITTING_RECIPE = (
     "The AI could not write a recipe that fits all your settings. Try again or loosen one."
 )
@@ -243,6 +247,7 @@ class Check:
     extras: list[str] = field(default_factory=list)  # not on the list and no pantry basic
     short: list[str] = field(default_factory=list)  # groceries it needs more of than entered
     appliances: list[str] = field(default_factory=list)  # needed but not selected (D-12)
+    portions: list[str] = field(default_factory=list)  # far more than a portion per serving
     units: list[str] = field(default_factory=list)  # groceries given in another kind of unit
     problems: list[str] = field(default_factory=list)  # every broken rule, for the retry
 
@@ -308,8 +313,8 @@ def request_lines(request: AIRequest) -> list[str]:
     appliances = [a.value for a in Appliance if a in selected_appliances(request)]
     lines = [
         f"Servings: {request.servings}.",
-        "Ingredients the user has (and how much): "
-        + ", ".join(f"{g.name} ({amount_text(g)})" for g in request.groceries)
+        "Ingredients the user has, with the most that may be used: "
+        + ", ".join(f"{g.name} (up to {amount_text(g)})" for g in request.groceries)
         + ".",
     ]
     if flagged:
@@ -322,8 +327,14 @@ def request_lines(request: AIRequest) -> list[str]:
         ),
         f"Use at least {needed} of the user's ingredients, more if it makes a good dish.",
         (
-            f"Never use more of an ingredient than the user has (for all {request.servings} "
-            "serving(s) together)."
+            "These amounts are upper limits, not amounts to use up. Use normal portions for "
+            f"{request.servings} serving(s) and leave the rest in the fridge. Per serving about: "
+            "75 g raw rice, pasta or other grains; 1 to 2 eggs; 100 to 150 g meat or fish; "
+            "100 to 200 g vegetables."
+        ),
+        (
+            "Rice, pasta and grains are raw unless the user wrote cooked: boil or simmer them "
+            "first (in a pot)."
         ),
         f"Appliances the user has: {', '.join(appliances) or 'none'}. Use no other appliance.",
     ]
@@ -557,6 +568,61 @@ def quantity_problems(answer: dict, request: AIRequest) -> list[str]:
     return problems
 
 
+# --- Portions per serving -----------------------------------------------------------------
+# Generous upper limits (about three times a normal portion), so that a recipe does not put all of
+# the user's rice into one serving. Weight in g (1 ml counts as 1 g), eggs in pieces.
+PORTION_GRAINS = re.compile(
+    r"\b(rice|pasta|spaghetti|penne|macaroni|noodles?|couscous|quinoa|bulgur|oats?|barley"
+    r"|polenta|lentils?)\b"
+)
+PORTION_MEAT = re.compile(
+    r"\b(chicken|beef|pork|lamb|turkey|veal|fish|salmon|tuna|cod|shrimps?|prawns?|mince"
+    r"|sausages?|bacon|ham|steak)\b"
+)
+PORTION_EGGS = re.compile(r"\beggs?\b")
+
+
+def portion_limit(name: str) -> tuple[str, float] | None:
+    """(measure, most per serving) for the foods that small models overuse, else None."""
+    name = name.lower()
+    if "stock" in name or "broth" in name or "sauce" in name or "powder" in name:
+        return None
+    if PORTION_GRAINS.search(name):
+        return ("amount", 500.0 if "cooked" in name else 250.0)
+    if PORTION_MEAT.search(name):
+        return ("amount", 300.0)
+    if PORTION_EGGS.search(name) and "yolk" not in name and "white" not in name:
+        return ("piece", 4.0)
+    return None
+
+
+def portion_problems(answer: dict, request: AIRequest) -> list[tuple[str, str]]:
+    """(ingredient, problem) for every ingredient far above a normal portion per serving."""
+    problems = []
+    for item in answer.get("ingredients") or []:
+        name = clean_name(item.get("name", ""))
+        limit = portion_limit(name) if name else None
+        if limit is None:
+            continue
+        try:
+            amount = float(item.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        measure = to_measure(amount, str(item.get("unit") or ""))
+        if measure is None or measure[0] != limit[0]:
+            continue
+        per_serving = measure[1] / request.servings
+        if per_serving > limit[1]:
+            unit = "g" if limit[0] == "amount" else "piece"
+            text = (
+                f"It uses {_number(round(per_serving))} {unit} {name} per serving, far more "
+                f"than a normal portion (at most {_number(limit[1])} {unit}). Use less; the "
+                "user does not have to use up everything."
+            )
+            problems.append((name, text))
+    return problems
+
+
 # --- All rules ---------------------------------------------------------------------------
 
 
@@ -585,6 +651,9 @@ def check(answer: dict, request: AIRequest) -> Check:
     flagged = [g.name for g in request.groceries if g.flagged]
     if flagged and not set(flagged) & set(result.uses):  # FR-13: at least one
         result.problems.append(f"It uses none of {', '.join(flagged)}; use at least one.")
+    for name, problem in portion_problems(answer, request):
+        result.portions.append(name)
+        result.problems.append(problem)
     for problem in quantity_problems(answer, request):
         result.problems.append(problem)
         result.units += [
@@ -979,6 +1048,9 @@ async def generate(request: AIRequest) -> GenerateResponse:
         other = "g" if entered[0] == "piece" else "piece"  # D-10: the other kind of unit
         message = WRONG_UNIT.format(names=_and(names), units=_and(entered), it=it, other=other)
         return GenerateResponse(recipes=[], message=message)
+    if result.portions:
+        names = _and(list(dict.fromkeys(result.portions))[:3])
+        return GenerateResponse(recipes=[], message=TOO_BIG.format(names=names))
     if result.appliances:  # D-12: name the missing appliance
         missing = list(dict.fromkeys(result.appliances))
         it = "it" if len(missing) == 1 else "them"
