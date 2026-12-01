@@ -79,6 +79,55 @@ def test_d9_unit_problem_is_named_not_settings(monkeypatch):  # FR-36
     assert "tomato" in result["message"].lower()
 
 
+# --- D-10: the advice after a unit problem fits the unit the user entered (FR-36) -----------
+# Found on 28 Nov 2026 while re-testing the D-9 fix: eggs entered in grams, the AI keeps giving
+# pieces, and the message tells the user to enter eggs "in g instead", which they already did.
+
+
+@pytest.mark.xfail(strict=True, reason="D-10 open: fix in ai_recipe.WRONG_UNIT, then remove this")
+def test_d10_unit_advice_fits_the_entered_unit(monkeypatch):  # FR-36
+    async def eggs_in_pieces(messages, schema=None):
+        return answer("Egg Rice", ("eggs", 3, "piece"), ("rice", 200, "g"))
+
+    monkeypatch.setattr(ai_recipe, "_chat", eggs_in_pieces)
+    body = {
+        "groceries": [
+            {"name": "eggs", "quantity": 500, "unit": "g"},
+            {"name": "rice", "quantity": 500, "unit": "g"},
+        ]
+    }
+    result = client.post("/api/generate-ai", json=body).json()
+
+    assert result["recipes"] == []
+    assert "egg" in result["message"].lower()
+    assert "in g instead" not in result["message"]  # the user did enter g
+
+
+# --- D-12: a missing appliance is named, not "your settings" (FR-36) -------------------------
+# Found in the 20-input system test of 28 Nov 2026: without a pan, the AI kept writing pan
+# recipes and the user read "fits all your settings", although no option was set.
+
+
+@pytest.mark.xfail(strict=True, reason="D-12 open: appliance problems end in NO_FITTING_RECIPE")
+def test_d12_missing_appliance_is_named_not_settings(monkeypatch):  # FR-36
+    async def always_a_pan(messages, schema=None):
+        return answer("Egg Fried Rice", ("eggs", 2, "piece"), ("rice", 200, "g"))
+
+    monkeypatch.setattr(ai_recipe, "_chat", always_a_pan)
+    body = {
+        "groceries": [
+            {"name": "eggs", "quantity": 6, "unit": "piece"},
+            {"name": "rice", "quantity": 500, "unit": "g"},
+        ],
+        "appliances": ["stove", "pot"],
+    }
+    result = client.post("/api/generate-ai", json=body).json()
+
+    assert result["recipes"] == []
+    assert "settings" not in result["message"]
+    assert "pan" in result["message"]
+
+
 # --- T-36: every refusal states its reason (FR-36) -------------------------------------------
 
 
