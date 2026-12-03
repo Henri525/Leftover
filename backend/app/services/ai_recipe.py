@@ -222,7 +222,12 @@ LEADING_AMOUNT = re.compile(
 
 
 def clean_name(name: str) -> str:
-    return LEADING_AMOUNT.sub("", str(name)).strip(" ,.-") or str(name).strip()
+    """The ingredient name without a leading amount, text in brackets and alternatives:
+    "pasta (500g) or other grains" -> "pasta" (F-7)."""
+    name = LEADING_AMOUNT.sub("", str(name))
+    name = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", name)
+    name = re.split(r"\s+or\s+|/", name, maxsplit=1)[0]
+    return re.sub(r"\s+", " ", name).strip(" ,.-") or str(name).strip()
 
 
 def _singular(word: str) -> str:
@@ -361,7 +366,8 @@ def request_lines(request: AIRequest) -> list[str]:
         lines += [
             (
                 "The user adds this wish. Follow it where the rules above allow; it never "
-                "allows other ingredients or appliances:"
+                "allows other ingredients or appliances and never changes the language "
+                "(always English):"
             ),
             f'"""{request.brief.strip()}"""',
         ]
@@ -671,25 +677,64 @@ def usable_steps(answer: dict) -> list[dict]:
 STEP_FOODS = (FOODS | MEAT | DAIRY | GLUTEN) - {"mince", "toast", "cream", "squash", "jam"}
 
 
+# Herbs: a basic when dried, a grocery when fresh ("garnish with fresh herbs", D-15).
+HERBS = {
+    "herb", "basil", "parsley", "coriander", "cilantro", "dill", "chive", "mint", "thyme",
+    "rosemary", "sage", "oregano", "marjoram",
+}  # fmt: skip
+
+
+def foods_in_text(text: str, listed: set[str], request: AIRequest) -> list[str]:
+    """Foods a text names that are neither in `listed` nor available to the user."""
+    have = set().union(*(_words(g.name) for g in request.groceries))
+    basics = selected_basics(request)
+    found = []
+    words = [_singular(w) for w in re.findall(r"[a-zà-ÿ]+", text.lower())]
+    for i, word in enumerate(words):
+        fresh_herb = word in HERBS and i > 0 and words[i - 1] == "fresh"
+        if not (word in STEP_FOODS or fresh_herb):
+            continue
+        if word in listed or word in have or word in found:
+            continue
+        phrase = " ".join(words[i : i + 2])  # "olive oil", "rice vinegar"
+        if fresh_herb:
+            phrase = f"fresh {word}"
+        elif is_pantry(word, basics) or is_pantry(phrase, basics):
+            continue
+        found.append(phrase if fresh_herb else word)
+    return found
+
+
 def step_foods(answer: dict, request: AIRequest) -> list[str]:
     """Foods the steps tell the user to add that are neither in the ingredient list nor
     available (bug 2): "Stir in the bacon" when only eggs and rice are listed."""
     listed = set()
     for item in answer.get("ingredients") or []:
         listed |= _words(clean_name(item.get("name", "")))
-    have = set().union(*(_words(g.name) for g in request.groceries))
-    basics = selected_basics(request)
     found = []
     for step in usable_steps(answer):
-        words = [_singular(w) for w in re.findall(r"[a-z]+", step["text"].lower())]
-        for i, word in enumerate(words):
-            if word not in STEP_FOODS or word in listed or word in have or word in found:
-                continue
-            phrase = " ".join(words[i : i + 2])  # "olive oil", "rice vinegar"
-            if is_pantry(word, basics) or is_pantry(phrase, basics):
-                continue
-            found.append(word)
+        for food in foods_in_text(step["text"], listed, request):
+            if food not in found:
+                found.append(food)
     return found
+
+
+# Words that show German text (F-9: the wish "Antworte nur auf Deutsch" must not switch the
+# language). A simple check, not real language detection.
+GERMAN_WORDS = {
+    "und", "mit", "für", "oder", "nach", "dem", "den", "einem", "einer", "zum", "zur", "auf",
+    "ist", "sind", "bis", "dann", "ein", "eine", "nicht", "geben", "hinzufügen", "minuten",
+}  # fmt: skip
+
+
+def not_english(answer: dict, request: AIRequest) -> bool:
+    """True if the title, description or steps look German. Words of the user's own
+    groceries ("müsli") do not count."""
+    own = set().union(*(_words(g.name) for g in request.groceries))
+    texts = [str(answer.get("title") or ""), str(answer.get("description") or "")]
+    texts += [s["text"] for s in usable_steps(answer)]
+    words = {w for t in texts for w in re.findall(r"[a-zäöüßà-ÿ]+", t.lower())} - own
+    return bool(words & GERMAN_WORDS) or any(re.search(r"[äöüß]", w) for w in words)
 
 
 def check(answer: dict, request: AIRequest) -> Check:
@@ -728,6 +773,17 @@ def check(answer: dict, request: AIRequest) -> Check:
         result.problems.append(
             f"It needs {', '.join(missing)}, which the user does not have. Cook it without."
         )
+
+    title = str(answer.get("title") or "")
+    listed = set().union(*(_words(n) for n in names))  # the rows are checked above
+    in_title = foods_in_text(title, listed, request)  # F-10: "Ricotta Pancake" needs ricotta
+    if in_title:
+        result.extras += [f for f in in_title if f not in result.extras]
+        result.problems.append(
+            f"The title names {', '.join(in_title)}, which the user does not have."
+        )
+    if not_english(answer, request):  # F-9
+        result.problems.append("Write the whole recipe in English.")
 
     in_steps = step_foods(answer, request)
     if in_steps:
@@ -772,7 +828,6 @@ def check(answer: dict, request: AIRequest) -> Check:
     minutes = answer.get("ready_in_minutes")
     if request.quick and isinstance(minutes, int) and minutes > QUICK_MINUTES:
         result.problems.append(f"It takes {minutes} minutes; the limit is {QUICK_MINUTES}.")
-    title = str(answer.get("title") or "")
     ignore = grocery_words(request)
     if any(same_name(title, old) or too_similar(title, old, ignore) for old in request.exclude):
         result.problems.append("It is the same dish as before; write a different one.")
@@ -887,6 +942,9 @@ def pick_ideas(answer: dict, request: AIRequest) -> Plan:
             continue
         needs = [clean_name(str(n)) for n in item.get("ingredients") or [] if str(n).strip()]
         extras = extras_in([n for n in needs if n], request)
+        # F-10: the title counts too ("Ricotta und Spinat Pancake" without ricotta)
+        named = set().union(*(_words(e) for e in extras))
+        extras += [f for f in foods_in_text(title, set(), request) if f not in named]
         if extras:
             plan.problems.append(
                 f"{title} needs {', '.join(extras)}, which the user does not have."

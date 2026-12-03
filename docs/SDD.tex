@@ -123,11 +123,11 @@ Each decision below is forced by the requirements it names. The components are t
   \item[Answers \mbox{SDD-6}:] The basics of \mbox{FR-2} are not entries of a list but a fixed set of names per basic in the Recipe Service.
 \end{description}
 
-\paragraph{AD-3: Local Language Model on the computer that runs Leftover.} The Language Model Gateway requests the recipes from a language model that runs in Ollama on the computer that runs Leftover (qwen2.5:3b by default), through its local API.
+\paragraph{AD-3: Local Language Model on the computer that runs Leftover.} The Language Model Gateway requests the recipes from a language model that runs in Ollama on the computer that runs Leftover (qwen2.5:7b by default), through its local API. That computer needs at least 16 GB of memory [ASSUMPTION].
 \begin{description}
   \item[Because:] \mbox{NFR-3}, because the entered data does not leave the computer that runs Leftover; no cost per request; no API key in the system. The reason for a cloud model in the first version, the memory needed by a local Image Model, no longer applies, because photos come from Pixabay (\mbox{AD-5}).
   \item[Rejected:] A cloud language model through an API. It answers faster, but every generate sends the user's data to a third-party provider and costs a request.
-  \item[Cost:] The answer time depends on the demo laptop; on an Apple M2 Pro with 16 GB, three recipes take about 8 to 20 seconds when the model is loaded, and longer after a retry, so \mbox{NFR-5} is not always met (change list~1.2). The model must be downloaded once and Ollama must run, otherwise the notice of \mbox{FR-34} appears.
+  \item[Cost:] The answer time depends on the demo laptop, so \mbox{NFR-5} is not always met (change list~1.2). qwen2.5:7b writes better recipes than qwen2.5:3b (DECIDE-15), but needs about 4.7 GB for the model alone plus memory for three recipes at the same time; the system tests found that on an Apple M1 with 8 GB it gives no recipes and qwen2.5:3b misses \mbox{NFR-5} on every input, so 16 GB are the minimum. A model on a server would remove this requirement. The model must be downloaded once and Ollama must run, otherwise the notice of \mbox{FR-34} appears.
   \item[Answers \mbox{SDD-3}:] The conversions of \mbox{FR-45} travel in the same request as the recipe: the model is told to give each entered grocery in the unit the user entered. The Recipe Service converts g and kg, ml and l itself (1 ml counts as 1 g) and asks the model once more when a grocery comes back in another kind of unit (grams instead of pieces).
 \end{description}
 

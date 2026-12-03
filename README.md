@@ -6,7 +6,7 @@ How it works:
 
 1: At the start of every visit, pick your kitchen basics (oil, salt, sugar, pepper, flour, butter, vinegar, water, dried herbs & spices) and appliances (stove, oven, microwave, pan, pot, blender). The choice is remembered in this browser and preselected next time.
 
-2: Type in each ingredient with its quantity and unit (piece, g, kg, ml, l). Tap the ingredients that need using up first, pick options if you like (easy weeknight or gourmet, dietary preferences, under 30 minutes, max calories, an optional wish such as "for a birthday party"), 1 to 6 servings
+2: Type in each ingredient with its quantity and unit (piece, g, kg, ml, l), for example "300 g spinach" or "3 pieces eggs"; without a unit the app asks for one. Tap the ingredients that need using up first, pick options if you like (easy weeknight or gourmet, dietary preferences, under 30 minutes, max calories, an optional wish such as "for a birthday party"), 1 to 6 servings
 
 3: Press "Generate recipes"
 
@@ -32,6 +32,16 @@ backend/
   tests/           pytest tests
 docs/              SRD (pdf, docx)
 ```
+
+## Requirements
+
+- A Mac with Apple Silicon (M1 or newer) and **at least 16 GB of memory**. The AI model
+  (`qwen2.5:7b`, about 4.7 GB) runs on your own computer and writes three recipes at the
+  same time. With 8 GB the 7b model gives no recipes and the smaller 3b model is too slow.
+  This requirement only exists because the model runs locally; a model on a server would
+  remove it.
+- About 6 GB of free disk space for Ollama and the model.
+- Docker Desktop with Compose 2.24 or newer, or Python with `uv` (see below).
 
 ## Run locally
 

@@ -97,8 +97,12 @@ def basics_of(name: str) -> tuple[Basic, ...]:
     if core in ONLY_DRIED and not {"dried", "ground", "flake", "powder"} & set(words):
         return ()
     if core and set(core.split()) <= SPICE_WORDS:
-        return (Basic.spices,)
-    return BASICS.get(core, ())
+        found = (Basic.spices,)
+    else:
+        found = BASICS.get(core, ())
+    if Basic.spices in found and "fresh" in words:
+        return ()  # D-15: fresh herbs are a grocery, not the basic "dried herbs and spices"
+    return found
 
 
 def is_pantry(name: str, selected: frozenset[Basic] | set[Basic] | None = None) -> bool:

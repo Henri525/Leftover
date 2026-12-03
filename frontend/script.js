@@ -375,7 +375,15 @@ const UNIT_WORDS = {
   l: "l", liter: "l", liters: "l", litre: "l", litres: "l",
   piece: "piece", pieces: "piece", pc: "piece", pcs: "piece", x: "piece"
 };
-const AMOUNT = String.raw`(\d+(?:[.,]\d+)?)\s*([a-z]+\b)?`;
+// A number ("1.000" with a dot and three digits is a thousand, F-11; "1,5" and "0.5" are
+// decimals), then optionally a known unit word followed by a space or the end. Only known
+// units count, so "2 müsli" stays "müsli" (D-14).
+const UNIT_PATTERN = Object.keys(UNIT_WORDS).sort((a, b) => b.length - a.length).join("|");
+const AMOUNT = String.raw`(\d{1,3}(?:\.\d{3})+(?![\d.,])|\d+(?:[.,]\d+)?)\s*(?:(${UNIT_PATTERN})(?=\s|$))?`;
+
+function toNumber(text) {
+  return /^\d{1,3}(\.\d{3})+$/.test(text) ? Number(text.replaceAll(".", "")) : Number(text.replace(",", "."));
+}
 
 // "3 eggs", "300g spinach", "1,5 l milk", "spinach 300 g" -> name, quantity and unit.
 // Returns null when the text has no amount; unit is null when none was typed.
@@ -390,15 +398,8 @@ function parseEntry(text) {
     const [number, word, rest] = index === 0
       ? [match[1], match[2], match[3]]
       : [match[2], match[3], match[1]];
-    let name = rest;
-    let unit = null; // no unit typed
-    if (word) {
-      const known = UNIT_WORDS[word.toLowerCase()];
-      if (known) unit = known;
-      else if (index === 0) name = `${word} ${rest}`; // "3 eggs": "eggs" is the name
-      else continue; // "eggs 3 large" is not an amount at the end
-    }
-    return { name: name.trim(), quantity: Number(number.replace(",", ".")), unit };
+    const unit = word ? UNIT_WORDS[word.toLowerCase()] : null; // null: no unit typed
+    return { name: rest.trim(), quantity: toNumber(number), unit };
   }
   return null;
 }
@@ -412,10 +413,10 @@ function addIngredient() {
   const typed = parseEntry(name);
   if (typed && typed.name) {
     // The amount typed with the name counts. Without a typed unit, the unit chosen in the
-    // menu is used, or pieces ("3 eggs").
+    // menu is used; if there is none, the grocery is refused below (FR-42, D-16).
     name = typed.name;
     quantity = typed.quantity;
-    unit = typed.unit || unit || "piece";
+    unit = typed.unit || unit;
   }
   const item = {
     name,
@@ -442,7 +443,12 @@ function addIngredient() {
   }
   const problem = groceryProblem(item);
   if (problem) {
-    setFeedback(`${name} ${problem}.`, true); // FR-8, FR-32, FR-42 with the reason (FR-36)
+    setFeedback(
+      problem === "has no unit"
+        ? `Choose a unit for ${name}, or type it, e.g. “300 g ${name}”.` // D-16
+        : `${name} ${problem}.`,
+      true
+    ); // FR-8, FR-32, FR-42 with the reason (FR-36)
     (problem === "has no unit" ? unitInput : quantityInput).focus();
     return;
   }
