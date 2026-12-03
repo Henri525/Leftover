@@ -1,0 +1,266 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{diagrams/}}
+
+\newcommand{\product}{\emph{Source:} Team decision (not stated in the case).}
+
+\title{Software Requirements Document\\[0.4em]\large Leftover}
+\author{Group 1}
+\date{}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\clearpage
+
+\tableofcontents
+\clearpage
+
+\section{Introduction}
+
+\subsection{Purpose}
+Leftover is a website that helps people decide what to cook from the groceries they already have at home, so that food that is about to expire gets used. It is used by students and other home cooks. The recipes are written by a Language Model that runs on the user's own computer.
+
+Requirements that the system no longer has are marked as withdrawn and keep their number.
+
+\subsection{Scope}
+
+\paragraph{In scope}
+\begin{itemize}[noitemsep]
+  \item Choosing which kitchen basics the user has (oil, salt, sugar, pepper, flour, butter, vinegar, water, dried herbs and spices).
+  \item Choosing which kitchen appliances the user can use (stove, oven, microwave, pan, pot, blender).
+  \item Typing in the groceries the user has at home, each with a quantity and a unit (piece, g, kg, ml, l).
+  \item Flagging the groceries that are about to expire (also called ``use first'').
+  \item Choosing the number of servings for the recipes (1 to 6).
+  \item Choosing recipe options: style (easy weeknight or gourmet), diets, at most 30 minutes, a maximum number of calories per serving and an optional wish.
+  \item Returning three recipes that can be cooked with exactly what the user has, each with a photo from Pixabay when one is found.
+  \item Asking for three other recipes with the same input.
+  \item Never returning a recipe with a missing ingredient that would make it impossible or very hard to cook.
+  \item Including at least one flagged ingredient in every recipe returned, and more of them where possible. [ASSUMPTION]
+\end{itemize}
+
+\paragraph{Out of scope}
+\begin{itemize}[noitemsep]
+  \item Photo upload.
+  \item Nutrition or allergy advice. The nutrition values shown with a recipe are estimates by the Language Model, not advice. [ASSUMPTION]
+  \item Shopping lists.
+  \item Prices.
+  \item User accounts.
+  \item Translating grocery names and choosing a language: recipes and messages are in English.
+  \item Interpreting typing mistakes and synonyms in grocery names.
+  \item Judging whether a recipe makes cooking sense: the system checks the rules of this document, not taste or cooking skill.
+\end{itemize}
+
+\paragraph{Assumption}
+``Exactly what the user has'' means that a recipe uses only the selected kitchen basics, the selected appliances and the entered groceries. [ASSUMPTION]
+
+\subsection{Stakeholders}
+\begin{description}[style=nextline,leftmargin=1.5em,itemsep=0.4em]
+  \item[Home cook] A student or other home cook who enters basics, appliances and groceries, flags groceries and reads the three recipes.
+  \item[Development team] The six students who build Leftover for a university course.
+  \item[Course instructors] The people who assess the project as part of the university course. [ASSUMPTION]
+  \item[Language Model provider] The software and model that write the recipes on the user's computer (Ollama with a downloaded model); the case does not name them. [ASSUMPTION]
+  \item[Photo service] Pixabay, a free photo library that supplies the recipe photos and asks for a visible credit. [ASSUMPTION]
+\end{description}
+
+\subsection{Glossary}
+\begin{description}[style=nextline,leftmargin=1.5em,itemsep=0.4em]
+  \item[Kitchen basic] A common item the user is assumed to keep in the kitchen: oil, salt, sugar, pepper, flour, butter, vinegar, water, or dried herbs and spices (including baking powder). Fresh herbs are not a basic.
+  \item[Appliance] A piece of kitchen equipment the user can use: stove, oven, microwave, pan, pot or blender.
+  \item[Grocery] A food item the user has at home and types into Leftover.
+  \item[Quantity] How much of a grocery the user has, as a number greater than 0 with a unit.
+  \item[Flagged ingredient] A grocery the user marks as about to expire. Also called ``use first''.
+  \item[Missing ingredient] An ingredient a recipe needs that the user does not have.
+  \item[Language Model] The AI model that plans the dishes and writes the recipes. It runs on the user's own computer through Ollama.
+  \item[Planned dish] A dish that the Language Model suggests first; one recipe is then written for each planned dish.
+  \item[Recipe] Instructions for cooking one dish from a list of ingredients using certain appliances.
+  \item[Valid recipe] A recipe that passes every check of Section 2.
+  \item[Cookable recipe] A recipe that can be cooked with exactly what the user has.
+  \item[Visit] The time from opening Leftover in a browser tab until the tab or window is closed.
+\end{description}
+
+\section{Functional requirements}
+
+\subsection{``Shall'' list}
+
+\begin{description}[style=multiline,leftmargin=4.5em,font=\bfseries,itemsep=0.6em]
+  \item[FR-1] The system shall offer the selection of kitchen basics and appliances as the first step after the user opens Leftover.\\
+    \emph{Source:} ``A user opens Leftover and first selects''
+  \item[FR-2] The system shall let the user select which kitchen basics they have from a displayed list of oil, salt, sugar, pepper, flour, butter, vinegar, water, and dried herbs and spices.\\
+    \emph{Source:} ``which kitchen basics they have (such as oil, salt, sugar)'', the decision of 18 October 2026 that they are chosen from a list, and the team decision that adds dried herbs and spices (with baking powder) as a ninth entry
+  \item[FR-3] The system shall let the user select which of stove, oven, microwave, pan, pot and blender they can use.\\
+    \emph{Source:} ``which appliances they can use (stove, oven, microwave, pan, pot, blender)''
+  \item[FR-4] The system shall offer the entry of groceries after the selection of kitchen basics and appliances.\\
+    \emph{Source:} ``The user then types in each grocery they have at home with a quantity.''
+  \item[FR-5] The system shall let the user type in each grocery they have at home, with a name of letters only (at most 50 characters) that is not already on the list, and up to 30 groceries in one request.\\
+    \emph{Source:} ``types in each grocery they have at home''; the limits are a team decision (see Open questions).
+  \item[FR-6] The system shall let the user enter a quantity with each grocery.\\
+    \emph{Source:} ``each grocery they have at home with a quantity''
+  \item[FR-7] The system shall let the user flag any entered grocery as about to expire.\\
+    \emph{Source:} ``The user can flag any grocery as about to expire.'' The flag is also called ``use first''.
+  \item[FR-8] The system shall refuse a grocery that is entered without a quantity.\\
+    \emph{Source:} ``A grocery entered without a quantity is refused.''
+  \item[FR-9] The system shall let the user start the creation of recipes by pressing generate.\\
+    \emph{Source:} ``When the user presses generate''
+  \item[FR-10] The system shall use the selected kitchen basics, the selected appliances, all groceries with quantities and and the options the user chose (style, diets, at most 30 minutes, maximum calories, a wish) to create recipes when the user presses generate, and shall also pass the titles already shown when the user asks for three other recipes.\\
+    \emph{Source:} ``the selected basics and appliances and all groceries with quantities are used to create recipes''; the options and the second request are team decisions (see Open questions).
+  \item[FR-11] The system shall drop every recipe that needs an ingredient the user has not entered, apart from the selected kitchen basics.\\
+    \emph{Source:} ``A recipe that needs an ingredient the user has not entered, apart from the selected basics, is dropped.'' This also applies to planned dishes before any recipe is written. Names are compared by words (see Open questions).
+  \item[FR-12] The system shall drop every recipe that needs an appliance the user has not selected, where the needed appliances are those the recipe lists and those its steps show.\\
+    \emph{Source:} ``A recipe that needs an appliance the user has not selected is dropped.'' The system also reads the appliances from the steps (``fry in a pan'' needs the pan and the stove).
+  \item[FR-13] The system shall drop every recipe that contains none of the flagged groceries when at least one grocery is flagged.\\
+    \emph{Source:} Decision of 18 October 2026 that a recipe needs at least one flagged grocery, replacing the case sentence ``A recipe that does not contain every flagged grocery is dropped.'' Without any flagged grocery this rule does not apply (decision of 18 October 2026).
+  \item[FR-14] The system shall show three recipes when three or more valid recipes remain, and shall show a dish with the same title only once.\\
+    \emph{Source:} ``The rest are shown as three recipes''; the rule on the same title is a team decision.
+  \item[FR-15] The system shall show, for each recipe shown, its ingredients and amounts, with the kitchen basics marked.\\
+    \emph{Source:} ``each with its ingredients and amounts''
+  \item[FR-16] The system shall show, for each recipe shown, its steps.\\
+    \emph{Source:} ``its steps''
+  \item[FR-17] The system shall show, for each recipe shown, the appliances it needs, where the needed appliances are those the recipe lists and those its steps show.\\
+    \emph{Source:} ``the appliances it needs''
+  \item[FR-18] The system shall show only the valid recipes when fewer than three valid recipes remain.\\
+    \emph{Source:} ``If fewer than three valid recipes remain, only those are shown''
+  \item[FR-19] The system shall tell the user when fewer than three valid recipes remain.\\
+    \emph{Source:} ``If fewer than three valid recipes remain, only those are shown and the user is told.''
+  \item[FR-20] The system shall drop every recipe that needs more of an entered grocery than the quantity the user entered for it.\\
+    \emph{Source:} Decision of 18 October 2026 that a recipe must stay within the entered quantities (not stated in the case).
+  \item[FR-21] The system shall show recipes that contain more flagged groceries before recipes that contain fewer. [ASSUMPTION]\\
+    \emph{Source:} Decision of 18 October 2026 that a recipe should contain more flagged groceries where possible (the ordering is an interpretation). Recipes with the same number of flagged groceries are shown in the order in which their dishes were planned.
+  \item[FR-22] The system shall let the user choose the unit of each quantity from g, kg, ml, l and piece.\\
+    \emph{Source:} Decision of 18 October 2026 that quantities use fixed units (not stated in the case).
+  \item[FR-23] The system shall accept grocery names made of letters, including German and English words, and shall not translate them. [ASSUMPTION]\\
+    \emph{Source:} Decision of 18 October 2026 that groceries can be typed in German and English; changed by a later team decision not to translate (see Open questions).
+  \item[FR-24] \emph{Withdrawn.} Previous text: The system shall interpret a grocery name with typing mistakes or a synonym as the grocery the user meant, using the Language Model. [ASSUMPTION]\\
+    \emph{Reason:} The system does not interpret typing mistakes or synonyms.
+  \item[FR-25] The system shall let the user choose the number of servings before pressing generate.\\
+    \emph{Source:} Decision of 18 October 2026 that the user chooses the servings (not stated in the case).
+  \item[FR-26] The system shall ask for recipes written for the chosen number of servings and shall apply the quantity check of FR-20 to their amounts without scaling. [ASSUMPTION]\\
+    \emph{Source:} Decision of 18 October 2026 that the user chooses the servings; the system compares the amounts of the recipe for the chosen servings directly.
+  \item[FR-27] The system shall ask the Language Model first to plan three different dishes and then to write one recipe for each planned dish. [ASSUMPTION]\\
+    \emph{Source:} Replaces the decision of 18 October 2026 to ask for up to six candidate recipes; the system plans three dishes and writes one recipe each. If planning gives no usable dish, each of the three recipes is requested on its own.
+  \item[FR-28] The system shall never show more than three recipes, and shall order them as FR-21 says. [ASSUMPTION]\\
+    \emph{Source:} Replaces the decision of 18 October 2026 to select the best three of up to six candidates. The system never has more than three candidates, so there is nothing to select.
+  \item[FR-29] The system shall not drop a recipe because of the amount it needs of a selected kitchen basic.\\
+    \emph{Source:} Decision of 18 October 2026 that the amount of a basic does not matter (not stated in the case).
+  \item[FR-30] The system shall refuse to generate recipes when no grocery has been entered.\\
+    \emph{Source:} Decision of 18 October 2026 that generate is refused without groceries (not stated in the case).
+  \item[FR-31] The system shall let the user press generate with no kitchen basics selected or no appliances selected.\\
+    \emph{Source:} Decision of 18 October 2026 that basics and appliances may be left empty (not stated in the case).
+  \item[FR-32] The system shall refuse a grocery whose quantity is not a number greater than 0.\\
+    \emph{Source:} Decision of 18 October 2026 that only numbers greater than 0 are valid quantities (not stated in the case).
+  \item[FR-33] The system shall name every refused grocery in one message to the user.\\
+    \emph{Source:} ``a grocery without a quantity is refused and the User is told which one'' (activity case) and the decision of 18 October 2026 that all refused groceries are named at once
+  \item[FR-34] The system shall show a short notice when the Language Model is not available.\\
+    \emph{Source:} ``if the model is not available, Leftover shows a short notice'' (activity case)
+  \item[FR-35] The system shall show a message instead of recipes when no candidate recipe is left after the checks, and the message shall give the reason and, where groceries are missing, name up to three groceries the user would also need.\\
+    \emph{Source:} ``If none is left, Leftover shows `no valid recipe'.'' (activity case); the message reads ``Nothing fits yet.''
+  \item[FR-36] The system shall state the reason in every message that refuses a grocery or refuses to generate recipes. [ASSUMPTION]\\
+    \emph{Source:} Decision of 18 October 2026 that refusal messages name the reason and the wording is left open (not stated in the case).
+  \item[FR-37] The system shall let the user change the quantity and unit of an entered grocery before pressing generate.\\
+    \emph{Source:} Decision of 18 October 2026 that entered groceries can be changed (not stated in the case).
+  \item[FR-38] The system shall let the user remove an entered grocery before pressing generate.\\
+    \emph{Source:} Decision of 18 October 2026 that entered groceries can be removed (not stated in the case).
+  \item[FR-39] The system shall let the user take the flag off a flagged grocery before pressing generate.\\
+    \emph{Source:} Decision of 18 October 2026 that a flag can be taken back (not stated in the case).
+  \item[FR-40] The system shall check the quantity of every entered grocery again when the user presses generate.\\
+    \emph{Source:} ``Leftover checks every grocery'' (activity case) and the decision of 18 October 2026 that the check happens at entry and again at generate
+  \item[FR-41] The system shall keep the entered data for the current visit after a refusal, a notice or ``no valid recipe'', so that the user can change it and press generate again.\\
+    \emph{Source:} Decision of 18 October 2026 that the user can try again (not stated in the case). The data also survives a reload of the page.
+  \item[FR-42] The system shall refuse a grocery that is entered without a unit.\\
+    \emph{Source:} Decision of 18 October 2026 that every quantity needs a unit (not stated in the case).
+  \item[FR-43] The system shall let the user choose a number of servings from 1 to 6.\\
+    \emph{Source:} Decision of 18 October 2026 that servings range from 1 to 6 (not stated in the case).
+  \item[FR-44] The system shall use 1 serving when the user chooses no number of servings.\\
+    \emph{Source:} Decision of 18 October 2026 that the default is 1 serving (not stated in the case).
+  \item[FR-45] The system shall compare a recipe amount with the entered quantity after converting both to one measure, where g, kg, ml, l, cl, dl, tsp, tbsp and cup count as weight or volume with 1 ml counted as 1 g [ASSUMPTION], and where pieces are compared only with pieces.\\
+    \emph{Source:} Replaces the decision of 18 October 2026 that the Language Model converts between weight or volume and piece; the system converts in code and never converts a piece into g or ml.
+  \item[FR-46] \emph{Withdrawn.} Previous text: The system shall tell the user the name of every grocery the Language Model cannot interpret.\\
+    \emph{Reason:} The system accepts any grocery name made of letters and does not check whether the model can interpret it.
+  \item[FR-47] \emph{Withdrawn.} Previous text: The system shall let the user choose German or English as the language of the recipes and messages before pressing generate.\\
+    \emph{Reason:} The system writes recipes and messages in English only.
+  \item[FR-48] \emph{Withdrawn.} Previous text: The system shall use English when the user chooses no language. [ASSUMPTION]\\
+    \emph{Reason:} Follows FR-47. English is the only language.
+  \item[FR-49] The system shall show the short notice of FR-34 when the Language Model answers with something that cannot be read as recipes.\\
+    \emph{Source:} Decision of 18 October 2026 that an unusable answer shows the same notice as an unavailable Language Model (not stated in the case).
+  \item[FR-50] The system shall remember the selected kitchen basics and appliances on the user's own device and select them again at the user's next visit.\\
+    \emph{Source:} Decision of 18 October 2026 that basics and appliances are remembered on the user's device and can only be removed by deleting the browser data (not stated in the case).
+  \item[FR-51] The system shall show, for each recipe shown, a photo found on Pixabay by the recipe title and its main ingredients, loaded after the recipe is shown, with the name of the photographer and a link to Pixabay. [ASSUMPTION]\\
+    \product
+  \item[FR-52] The system shall show a recipe without a photo, with a short reason, when no photo is found, the photo service fails or the limit of NFR-7 passes. [ASSUMPTION]\\
+    \product
+\end{description}
+
+\subsection{Use case diagram}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{leftover-usecase.png}
+  \caption{Use case diagram of Leftover: the User's goals, with the Language Model and the Photo service as external systems.}
+\end{figure}
+
+\subsection{Activity diagram}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[height=0.86\textheight,keepaspectratio]{leftover-activity.png}
+  \caption{Activity diagram of generating recipes in Leftover, from pressing generate to the recipes being shown.}
+\end{figure}
+
+\section{Non-functional requirements}
+
+\begin{description}[style=multiline,leftmargin=4.5em,font=\bfseries,itemsep=0.8em]
+  \item[NFR-1] \textbf{Correctness}\\
+    The system shall show only recipes whose ingredients are all entered groceries or selected basics and whose appliances are all selected appliances.\\
+    \emph{Verification:} Run at least 20 different test inputs [ASSUMPTION], including groceries with compound names such as ``chicken'' next to a recipe with ``chicken stock''; compare every ingredient and appliance of every recipe shown with the input; the number of recipes with an ingredient or appliance outside the input must be 0.\\
+    \emph{Source:} ``Every recipe it shows contains only ingredients the user has entered, apart from the selected basics. Every recipe it shows needs only appliances the user has selected.''
+  \item[NFR-2] \textbf{Completeness}\\
+    The system shall show only recipes that contain at least one grocery the user flagged as about to expire when at least one grocery is flagged.\\
+    \emph{Verification:} In the same 20 test inputs, flag between one and three groceries in each; the number of recipes shown that contain none of the flagged groceries must be 0.\\
+    \emph{Source:} Decision of 18 October 2026 that a recipe needs at least one flagged grocery, replacing the case sentence ``Every recipe it shows contains every grocery the user flagged as about to expire.''
+  \item[NFR-3] \textbf{Privacy}\\
+    The system shall send to the Language Model only the basics, appliances, groceries, servings, options and wish the user has entered, shall send to the photo service only the recipe title and up to two names of the user's groceries, shall collect no login, account or photo upload data, and shall keep the remembered basics and appliances only on the user's own device.\\
+    \emph{Verification:} Open every page of Leftover and count login fields, account fields and photo upload fields, which must be 0 each; in the 20 test inputs, read the requests sent to the Language Model and to the photo service: the first must contain the items above and 0 other items about the user, the second only the recipe title and at most two grocery names; the remembered basics and appliances are found only on the user's device and in 0 other places.\\
+    \emph{Source:} ``Leftover is a website with no login, no account and no photo upload.'' and ``It only uses the basics, appliances and groceries the user has entered.'' (the servings, the remembered basics and appliances, the options and the photo service come from decisions of 18 October 2026 and from later team decisions). The Language Model runs on the user's own computer. The browser loads the photos from Pixabay, which can see the user's network address.
+  \item[NFR-4] \textbf{Availability}\\
+    The system shall show a short notice of at most 20 words instead of recipes when the Language Model is not available. [ASSUMPTION]\\
+    \emph{Verification:} Block the connection to the Language Model and press generate 10 times [ASSUMPTION]; in 10 of 10 attempts the notice is shown, it has at most 20 words, and 0 recipes are shown.\\
+    \emph{Source:} ``If the language model is not available, Leftover shows a short notice.'' No uptime target is set for the website itself (decision of 18 October 2026).
+  \item[NFR-5] \textbf{Response time}\\
+    The system shall show the recipes within 60 seconds after the user presses generate in at least 95 percent of requests, measured on the demonstration laptop with the model loaded. [ASSUMPTION]\\
+    \emph{Verification:} Press generate with 20 test inputs [ASSUMPTION] and record the seconds from the press to the recipes being shown; at most 1 of the 20 may take longer than 60 seconds.\\
+    \emph{Source:} ``The user receives the recipes after pressing generate.'' The earlier target of 30 seconds is replaced by 60 seconds because a local Language Model cannot always answer within 30 seconds (see Open questions). The model gets at most 60 seconds per answer, and a second try starts only within the first 30 seconds.
+  \item[NFR-6] \textbf{Data retention}\\
+    The system shall keep the entered groceries, the chosen servings, the options, the wish and the recipes shown only for the current visit and shall not store them afterwards, except the recipe titles and grocery names in the lines of the server log and the photo search results that the server keeps for 24 hours. [ASSUMPTION]\\
+    \emph{Verification:} Enter groceries, end the visit by closing the browser tab or window [ASSUMPTION], then open Leftover again; 0 of the entered groceries and 0 recipes are shown, and servings, options and wish are back at their defaults; the only data of the user that the browser keeps are the remembered basics and appliances.\\
+    \emph{Source:} ``Leftover keeps the entered groceries only for the current visit and does not store them afterwards.'' and the decision of 18 October 2026 that servings and recipes are treated the same way, while basics and appliances are remembered (FR-50). The choice of language is gone with FR-47; the options and the wish are team decisions. The exception for the server log and the photo cache is a fact of the system.
+  \item[NFR-7] \textbf{Photo time}\\
+    The system shall show a photo for a recipe within 25 seconds after the recipe is shown, and otherwise shall show the recipe without a photo. [ASSUMPTION]\\
+    \emph{Verification:} Press generate with 10 test inputs [ASSUMPTION] while the photo service is blocked; in 10 of 10 attempts the recipes are shown without a photo and with a short reason within 25 seconds of being shown.\\
+    \product
+\end{description}
+
+\section*{Open questions}
+\addcontentsline{toc}{section}{Open questions}
+
+\begin{enumerate}[noitemsep]
+  \item Response time (NFR-5): Is 60 seconds at 95 percent on the demonstration laptop (Apple M2 Pro, 16 GB) acceptable, and are 20 runs enough to show it?
+  \item German grocery names (FR-23): names are accepted but not translated, so a recipe for ``Eier'' fails the checks. Accept this as a limitation, or translate?
+  \item Privacy (NFR-3, NFR-6): Pixabay receives the recipe title and up to two grocery names, and the server log and the 24-hour photo cache hold data beyond the visit. Is this acceptable?
+  \item Features without a requirement: style, diets, at most 30 minutes, maximum calories, wish, three other recipes, nutrition values, tips, photo credit, quick entries, at least two groceries per recipe, a preselected kitchen at the first visit. They are in scope above, but no FR is added here. Adopt them as FR-53 and up, or drop them?
+  \item Name limits of FR-5 (letters only, 50 characters, no duplicates, 30 groceries): requirement or interface detail?
+  \item Name matching (FR-11, NFR-1, NFR-2): should a recipe with ``chicken stock'' count as using ``chicken''? The requirements say no, but a match by words would allow it.
+  \item Recipe quality: the checks test rules only, so a recipe can have a title that does not fit or a cooking mistake (300 g water for 500 g rice). Add a rule on amounts per serving, use a larger model, or keep it as a limitation?
+\end{enumerate}
+
+\end{document}
