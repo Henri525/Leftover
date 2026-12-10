@@ -1,0 +1,167 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{float}
+\usepackage{microtype}
+\usepackage[hidelinks,pdftitle={Software Design Document: Leftover},pdfauthor={Group 1}]{hyperref}
+
+% The figures lie next to this file.
+\graphicspath{{./}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+% FR-1, NFR-1 and AD-1 never break across lines.
+\newcommand{\FR}[1]{\mbox{FR-#1}}
+\newcommand{\NFR}[1]{\mbox{NFR-#1}}
+\newcommand{\AD}[1]{\mbox{AD-#1}}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{\fill}
+  {\Huge\bfseries Software Design Document\par}
+  \vspace{1.5em}
+  {\LARGE Leftover\par}
+  \vspace{3em}
+  {\large Group 1\par}
+  \vspace{0.5em}
+  {\large 10 December 2026\par}
+  \vspace*{\fill}
+\end{titlepage}
+
+\setcounter{page}{2}
+\tableofcontents
+\bigskip
+
+\section{Architecture}
+
+\subsection{Layers}
+
+Leftover has three layers. Figure~\ref{fig:components} shows them with their components.
+
+\begin{description}
+  \item[Presentation] runs in the user's browser. It holds the screens, the Search Controller, which starts a search and collects the recipes, and two browser stores. The Device Store remembers the kitchen selection. The Visit Store keeps the data of the current visit.
+  \item[Application] runs on the computer that runs Leftover. The Request Gate receives every request, validates the input and asks the Request Limiter whether the request may run. The Recipe Service plans dishes, has recipes written and checks them. The Photo Service chooses a photo.
+  \item[Data and model access] holds the two clients for the external systems, the food word lists, the photo cache and the server log.
+\end{description}
+
+Two systems are outside Leftover: the Local Language Model, which runs in Ollama on the same computer, and the photo service Pixabay on the internet. There is one exception to the layers: the browser loads the chosen photo directly from Pixabay (\NFR{3}).
+
+\clearpage
+\subsection{Design decisions}
+
+Table~\ref{tab:ad} lists the six decisions that shape the architecture. The FR and NFR numbers are those of the final SRD. The AD numbers are kept from the earlier design document, so they have gaps: \AD{4} (one client component per external service) and the testing decisions \AD{7} to \AD{12} are not repeated here.
+
+{\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{@{}L{1.05cm}L{3.45cm}L{2.75cm}L{3.75cm}L{3.75cm}@{}}
+\caption{Architecture decisions.}\label{tab:ad}\\
+\toprule
+\textbf{ID} & \textbf{Decision} & \textbf{Because} & \textbf{Rejected} & \textbf{Cost} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Decision} & \textbf{Because} & \textbf{Rejected} & \textbf{Cost} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\AD{1} & A server sits between the browser and the external services. It validates the input and checks every recipe in code. & \FR{11} to \FR{13}, \FR{20}, \FR{27}, \FR{37}, \FR{45}; \NFR{1} to \NFR{3} & The browser runs the checks and calls the model and Pixabay. The checks could be skipped and the API key would be visible. & A server must run; each generate adds round trips (\NFR{5}). \\
+\midrule
+\AD{2} & Groceries are typed names, compared with the recipe ingredients word by word. & \FR{2}, \FR{5}, \FR{11}, \FR{26}; \NFR{1} & A fixed ingredient list with identifiers. It must be maintained, and a small model may not copy identifiers reliably. & Wrong matches remain: ``milk'' accepts ``condensed milk''; ``lemon'' rejects ``lemon juice''. \\
+\midrule
+\AD{3} & A local Language Model (qwen2.5:7b in Ollama) writes the recipes. & \NFR{3} & A cloud model. It sends user data to a third party and costs per request. & Needs 16~GB of memory. The speed depends on the computer (\NFR{5}). \\
+\midrule
+\AD{5} & Photos come from Pixabay and are loaded after each recipe. & \FR{45}, \FR{46}, \FR{59} & A local image model (memory, time) or a cloud image model (cost per image). & The photo shows a similar dish. Pixabay receives title words and up to two ingredient names, and sees the user's IP address (\NFR{3}). \\
+\midrule
+\AD{6} & Visit data stays in the browser's session storage, the kitchen selection in its local storage. & \FR{38}, \FR{44}; \NFR{3}, \NFR{6} & Visit data on the server, which cannot see when a tab is closed. & Every call carries the data. The server log and the photo cache still hold some of it (\NFR{6}). \\
+\midrule
+\AD{13} & The model plans three dishes first, then writes the three recipes in parallel. & \FR{11}, \FR{14}, \FR{25}, \FR{32}; \NFR{5} & One request for up to six candidate recipes. & At least four model requests per generate. The browser must order the recipes (\FR{21}). \\
+\end{longtable}
+}
+
+\clearpage
+\section{Design}
+
+\subsection{Component diagram}
+
+Each component in Figure~\ref{fig:components} carries the numbers of the requirements it answers to. A ball is a provided interface and a socket is a required one. The dashed line is the photo that the browser loads directly from Pixabay. The Request Gate, the Recipe Service, the Model Client, the Photo Service and the Photo Client write to the Server Log; these connections are not drawn.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{leftover-components-final.png}
+  \caption{Partial component diagram.}
+  \label{fig:components}
+\end{figure}
+
+\clearpage
+\subsection{Sequence diagram}
+
+Figure~\ref{fig:sequence} shows one scenario: the user presses generate. The lifeline ``Web UI'' stands for all browser components of Figure~\ref{fig:components}, and the Photo Client is shown as part of the Photo Service.
+
+\begin{enumerate}
+  \item \textbf{Plan (1 to 14).} The model plans three dishes. The Recipe Service drops every dish that needs a missing grocery or appliance (\AD{13}).
+  \item \textbf{Write and check (15 to 26).} The three recipes are written at the same time. Code checks each one, and a failed recipe gets one more try if less than 30 seconds have passed (\AD{1}).
+  \item \textbf{Photo (27 to 33).} The browser asks for a photo of each recipe shown (\AD{5}).
+  \item \textbf{Order (34 to 35).} Recipes with more flagged groceries come first (\FR{21}).
+\end{enumerate}
+
+The figure simplifies two points. The photos are loaded one after another, not in parallel. If no recipe passes the checks, the user sees ``Nothing fits yet.'' with the reason (\FR{32}).
+
+\begin{figure}[p]
+  \centering
+  % wider than the text block, so that the labels stay readable
+  \makebox[\textwidth][c]{\includegraphics[width=1.18\textwidth,height=0.93\textheight,keepaspectratio]{leftover-sequence-final.png}}
+  \caption{Sequence diagram: Generate recipes.}
+  \label{fig:sequence}
+\end{figure}
+
+\clearpage
+\subsection{Class diagram}
+
+Figure~\ref{fig:class} shows the data classes of \texttt{backend/app/models.py}. A recipe contains its ingredients and steps and may have a nutrition estimate. A grocery has no association to a recipe, because the two are matched by name (\AD{2}). The request and response classes are left out. One of them, \texttt{AIRequest}, carries the groceries, basics and appliances to the server.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{leftover-class_final.png}
+  \caption{Partial class diagram.}
+  \label{fig:class}
+\end{figure}
+
+\clearpage
+\section{Traceability}
+
+Table~\ref{tab:trace} follows the key requirements to the decision and the components that answer them. Figure~\ref{fig:components} gives the requirement numbers of every component.
+
+\begin{table}[H]
+  \centering\small
+  \renewcommand{\arraystretch}{1.2}
+  \caption{Key requirements, decisions and components.}
+  \label{tab:trace}
+  \begin{tabular}{@{}L{6.1cm}L{1.6cm}L{7.2cm}@{}}
+    \toprule
+    \textbf{Requirement} & \textbf{Decision} & \textbf{Components} \\
+    \midrule
+    \FR{11}, \NFR{1}: only entered groceries and selected basics & \AD{1}, \AD{2} & Recipe Service, Food Word Lists \\
+    \FR{12}, \NFR{1}: only selected appliances & \AD{1} & Recipe Service \\
+    \FR{13}, \NFR{2}: at least one flagged grocery & \AD{1} & Recipe Service \\
+    \FR{25}: three dishes, then one recipe each & \AD{13} & Search Controller, Recipe Service \\
+    \FR{38}, \NFR{6}: data only for the visit & \AD{6} & Visit Store, Photo Cache, Server Log \\
+    \FR{44}: remembered kitchen & \AD{6} & Device Store \\
+    \FR{45}, \FR{46}: photo, or the recipe without one & \AD{5} & Results Screen, Photo Service, Photo Client \\
+    \NFR{3}: privacy & \AD{3}, \AD{5}, \AD{6} & Device Store, Model Client, Photo Service, Photo Client \\
+    \NFR{5}: recipes within 60 seconds & \AD{13} & Search Controller, Request Gate, Model Client \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}
